@@ -1,0 +1,29 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: docker compose -f infra/docker-compose.dev.yml up -d --wait postgres redis minio mailpit
+      - run: pnpm db:migrate
+      - run: pnpm check
+      - run: pnpm --filter @gp/e2e exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - run: pnpm visual
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: visual-report
+          path: e2e/visual-report/

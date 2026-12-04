@@ -1,0 +1,211 @@
+'use client';
+
+import { ArrowLeft, CircleUserRound, Eye, EyeOff, Gamepad2 } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { Link } from '../../../i18n/navigation';
+import { authCopy } from './copy';
+import { postAuth, readPortalAccount, signalAuthChange, type PortalAccount } from './session';
+
+type Mode = 'login' | 'register' | 'forgot-password' | 'reset-password' | 'account';
+type Provider = 'google' | 'discord';
+const field = 'w-full rounded-md bg-light-surface-container-low px-3.5 py-2.5 text-body-md dark:bg-dark-surface-container';
+const submit = 'w-full rounded-md bg-light-primary px-5 py-2.5 text-label-lg text-white shadow-sm disabled:opacity-60 dark:bg-dark-primary dark:text-dark-on-primary lg:py-3';
+const textLink = 'font-semibold text-light-primary hover:underline dark:text-dark-primary';
+
+function AuthFrame({ locale, mode, children, footer }: { locale: string; mode: Mode; children: ReactNode; footer?: ReactNode }) {
+  const copy = authCopy(locale);
+  const query = useSearchParams();
+  const other = locale === 'vi' ? 'en' : 'vi';
+  return (
+    <div className="flex min-h-dvh flex-col items-center px-4 pb-4 pt-6 lg:justify-center lg:p-6">
+      <div className="flex w-full max-w-md items-center justify-between lg:mb-6">
+        <Link href="/" aria-label={copy.back} className="flex size-9 items-center justify-center gap-2 rounded-md bg-light-surface-container-lowest text-label-md shadow-sm dark:bg-dark-surface-container lg:size-auto lg:bg-transparent lg:shadow-none">
+          <ArrowLeft size={17} aria-hidden /><span className="hidden lg:inline">{copy.back}</span>
+        </Link>
+        <div className="flex rounded-full bg-light-surface-container-lowest p-1 text-label-sm shadow-sm dark:bg-dark-surface-container">
+          <span className="rounded-full bg-light-primary px-2.5 py-0.5 text-white dark:bg-dark-primary dark:text-dark-on-primary lg:py-1">{locale.toUpperCase()}</span>
+          <Link href={{ pathname: `/${mode}`, query: Object.fromEntries(query) }} locale={other} hrefLang={other} className="px-2.5 py-0.5 lg:py-1" aria-label={other === 'vi' ? 'Tiếng Việt' : 'English'}>{other.toUpperCase()}</Link>
+        </div>
+      </div>
+      <main className="my-auto flex w-full max-w-md flex-col gap-5 rounded-lg bg-light-surface-container-lowest p-5 shadow-md dark:bg-dark-surface-container-lowest lg:my-0 lg:gap-6 lg:p-8">
+        {children}
+        {footer && <div className="hidden text-center text-body-sm lg:block">{footer}</div>}
+      </main>
+      {footer && <div className="pb-2 text-center text-body-sm lg:hidden">{footer}</div>}
+    </div>
+  );
+}
+
+export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode; brand: string }) {
+  const copy = authCopy(locale);
+  const params = useSearchParams();
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [providers, setProviders] = useState<Partial<Record<Provider, boolean>>>({});
+  const [account, setAccount] = useState<PortalAccount | null>();
+  const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
+  const router = useRouter();
+  const prefix = locale === 'vi' ? '/vi' : '';
+  const login = mode === 'login';
+  const register = mode === 'register';
+  const forgot = mode === 'forgot-password';
+  const reset = mode === 'reset-password';
+  const accountPage = mode === 'account';
+  const token = params.get('token');
+  const newSession = params.get('auth') === '1';
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (login) {
+      void fetch('/api/player-auth/providers', { signal: controller.signal, cache: 'no-store' })
+        .then((response) => response.ok ? response.json() : {}).then(setProviders).catch(() => undefined);
+    }
+    if (accountPage) {
+      void readPortalAccount(controller.signal).then((user) => {
+        setAccount(user);
+        if (newSession && user) signalAuthChange();
+      }).catch(() => { if (!controller.signal.aborted) setAccount(null); });
+    }
+    return () => controller.abort();
+  }, [login, accountPage, newSession]);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const input = new FormData(event.currentTarget);
+    const email = String(input.get('email') ?? '');
+    const password = String(input.get('password') ?? '');
+    try {
+      if (login) {
+        const result = await postAuth('sign-in/email', { email, password });
+        if (!result.ok) {
+          setError(result.status === 429 ? copy.rateLimited : result.code === 'EMAIL_NOT_VERIFIED' ? copy.verifyNotice : copy.failedLogin);
+          return;
+        }
+        signalAuthChange();
+        router.push(`${prefix}/account`);
+      } else if (register) {
+        const result = await postAuth('sign-up/email', { email, password, name: String(input.get('name') ?? ''), callbackURL: `${prefix}/login?verified=1` });
+        if (result.ok) setNotice(copy.verifyNotice);
+        else setError(result.status === 429 ? copy.rateLimited : copy.error);
+      } else if (forgot) {
+        const result = await postAuth('request-password-reset', { email, redirectTo: `${prefix}/reset-password` });
+        if (result.ok) setNotice(copy.resetNotice);
+        else setError(result.status === 429 ? copy.rateLimited : copy.error);
+      } else if (reset && token) {
+        const result = await postAuth('reset-password', { token, newPassword: password });
+        if (result.ok) {
+          signalAuthChange();
+          router.replace(`${prefix}/login?reset=1`);
+        } else setError(copy.invalidReset);
+      }
+    } catch {
+      setError(copy.error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function social(provider: Provider) {
+    if (!providers[provider]) {
+      setError(copy.oauthUnavailable);
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await postAuth('sign-in/social', {
+        provider, callbackURL: `${prefix}/account?auth=1`, errorCallbackURL: `${prefix}/login?error=oauth`, disableRedirect: true,
+      });
+      if (!result.ok || typeof result.data.url !== 'string') throw new Error('Could not start OAuth');
+      const url = new URL(result.data.url);
+      const expectedHost = provider === 'google' ? 'accounts.google.com' : 'discord.com';
+      if (url.protocol !== 'https:' || url.hostname !== expectedHost) throw new Error('Unexpected OAuth provider URL');
+      location.assign(url.href);
+    } catch {
+      setError(copy.error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    setBusy(true);
+    try {
+      if (!(await postAuth('sign-out', {})).ok) throw new Error('Could not sign out');
+      signalAuthChange();
+      router.replace(`${prefix}/login`);
+    } catch {
+      setError(copy.error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const formAction = login ? '/api/auth/sign-in/email'
+    : register ? '/api/auth/sign-up/email'
+    : forgot ? '/api/auth/request-password-reset'
+    : '/api/auth/reset-password';
+  const title = login ? `${copy.title} ${brand}` : register ? copy.registerTitle : forgot ? copy.forgotTitle : reset ? copy.resetTitle : copy.account;
+  const status = notice || (params.has('verified') ? copy.verified : params.has('reset') ? copy.resetSuccess : '');
+  const footer = login ? <>{copy.noAccount} <Link href="/register" className={textLink}><span className="lg:hidden">{copy.registerShort}</span><span className="hidden lg:inline">{copy.registerLong}</span></Link></>
+    : register ? <>{copy.existingAccount} <Link href="/login" className={textLink}>{copy.loginLink}</Link></> : undefined;
+  return (
+    <AuthFrame locale={locale} mode={mode} footer={footer}>
+      <div className="flex flex-col items-center gap-2 text-center">
+        <span className="grid size-11 place-items-center rounded-md bg-light-primary text-white dark:bg-dark-primary dark:text-dark-on-primary lg:size-12"><Gamepad2 size={21} aria-hidden /></span>
+        <h1 className="font-headline text-headline-md lg:text-headline-lg">{title}</h1>
+        {login && <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant lg:text-body-md"><span className="lg:hidden">{copy.shortSubtitle}</span><span className="hidden lg:inline">{copy.subtitle}</span></p>}
+      </div>
+      {login && <>
+        <div className="grid grid-cols-2 gap-2.5 lg:gap-3">
+          {(['google', 'discord'] as const).map((provider) => (
+            <button type="button" key={provider} disabled={busy} onClick={() => void social(provider)}
+              className="flex items-center justify-center gap-2 rounded-md bg-light-surface-container-low py-2.5 text-label-md dark:bg-dark-surface-container">
+              {provider === 'google' ? <CircleUserRound size={16} aria-hidden /> : <Gamepad2 size={16} aria-hidden />}
+              {provider === 'google' ? 'Google' : 'Discord'}
+            </button>
+          ))}
+        </div>
+        <div className="hidden items-center gap-3 text-label-sm lg:flex"><span className="h-px flex-1 bg-light-outline-variant" />{copy.emailDivider}<span className="h-px flex-1 bg-light-outline-variant" /></div>
+      </>}
+      {status && <p role="status" className="rounded-md bg-light-secondary-container p-3 text-body-sm dark:bg-dark-secondary-container">{status}</p>}
+      {(error || params.has('error') || (reset && !token)) && <p role="alert" className="text-body-sm text-light-error dark:text-dark-error">{error || (reset ? copy.invalidReset : copy.error)}</p>}
+      {accountPage ? (
+        account === undefined ? <p role="status">{copy.loading}</p> : account ? (
+          <div className="flex flex-col gap-4 text-center">
+            <strong>{account.name}</strong><span>{account.email}</span>
+            <Link href="/profile" className={textLink}>{locale === 'vi' ? 'Hồ sơ & Thành tích' : 'Profile & Achievements'}</Link>
+            <button type="button" className={submit} disabled={busy} onClick={() => void signOut()}>{copy.signOut}</button>
+          </div>
+        ) : <p className="text-center"><Link className={textLink} href="/login">{copy.signInRequired}</Link></p>
+      ) : (
+        <form method="post" action={formAction} onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-3.5 lg:gap-4">
+          {register && <label className="grid gap-1 text-label-md">{copy.displayName}<input name="name" autoComplete="nickname" maxLength={64} required className={field} /></label>}
+          {!reset && <label className="grid gap-1 text-label-md lg:gap-1.5">{copy.email}<input type="email" name="email" autoComplete="email" required placeholder="minhkhoa@kineticplay.gg" className={field} /></label>}
+          {!forgot && <div className="grid gap-1 lg:gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="auth-password" className="text-label-md">{copy.password}</label>
+              {login && <Link href="/forgot-password" className={`${textLink} text-label-sm`}>{copy.forgot}</Link>}
+            </div>
+            <div className="relative">
+              <input id="auth-password" name="password" type={showPassword ? 'text' : 'password'} required minLength={login ? undefined : 12} maxLength={128}
+                autoComplete={login ? 'current-password' : 'new-password'} placeholder="••••••••" className={`${field} pr-10`} />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? copy.hide : copy.reveal} className="absolute inset-y-0 right-1 grid w-9 place-items-center">
+                {showPassword ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+              </button>
+            </div>
+          </div>}
+          <button type="submit" className={submit} disabled={!hydrated || busy || (reset && !token)}>{login ? copy.login : register ? copy.registerSubmit : forgot ? copy.send : copy.reset}</button>
+        </form>
+      )}
+    </AuthFrame>
+  );
+}

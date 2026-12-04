@@ -1,0 +1,10 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["eslint.config.js", "tsconfig.base.json"],
+  "tasks": {
+    "dev": {"cache": false, "persistent": true},
+    "lint": {},
+    "typecheck": {"dependsOn": ["^typecheck"]},
+    "test": {"dependsOn": ["^typecheck"], "cache": false, "passThroughEnv": ["DATABASE_URL"]}
+  }
+}

@@ -1,0 +1,66 @@
+# Kinetic Play
+
+HTML5 game portal with a localized catalog, browser-based game hosting, and the GPSDK.
+
+## Local development
+
+Use Node 24 LTS and pnpm 11.24.0. Install Docker with Compose, then run:
+
+```sh
+pnpm install --frozen-lockfile
+cp .env.example .env
+docker compose -f infra/docker-compose.dev.yml up -d --wait
+pnpm db:migrate
+pnpm --filter @gp/api seed:catalog
+pnpm --filter @gp/sdk build
+pnpm --filter @gp/game-edge seed
+pnpm dev
+```
+
+| Service | Local address |
+| --- | --- |
+| Portal | http://localhost:3000 |
+| API health | http://localhost:4000/health |
+| Postgres | 127.0.0.1:55432 |
+| Redis | 127.0.0.1:56379 |
+| MinIO API / console | http://localhost:9000 / http://localhost:9001 |
+| Mailpit SMTP / inbox | 127.0.0.1:1025 / http://localhost:8025 |
+
+English uses `/` and Vietnamese uses `/vi`. The theme control saves the selected theme in a cookie. `PORTAL_NAME` configures the displayed brand. The values in `.env.example` are for local development.
+
+Generate migrations with `pnpm --filter @gp/db generate` after adding schema definitions under `packages/db/src/schema`. The catalog migration installs PostgreSQL `unaccent` and `pg_trgm` and maintains search indexes as titles, descriptions, and tags change.
+
+The Stitch seed contains nine catalog entries. Neon Drift 2099 launches the Target Tap SDK demo. The other entries are catalog previews with no uploaded builds. `pnpm --filter @gp/api seed:catalog` inserts missing fixtures and keeps existing rows.
+
+Development uses mock ads. For an approved staging site, set `CATALOG_AD_PROVIDER=h5`, `CATALOG_H5_PUBLISHER`, and `CATALOG_H5_TEST=true` before starting the portal. Google renders the ad creative and controls. The local creative covers mock and house placements, including the H5 unfilled fallback.
+
+## Player accounts
+
+Go to `/register`, then open the verification link in Mailpit at `http://localhost:8025`. Sign in at `/login`, manage the session at `/account`, or request a reset from the sign-in screen. Vietnamese versions use the `/vi` prefix.
+
+Configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or their Discord equivalents, to enable OAuth. Register `<PORTAL_ORIGIN>/api/auth/callback/google` and `<PORTAL_ORIGIN>/api/auth/callback/discord` as the respective callback URLs. Production requires an HTTPS `PORTAL_ORIGIN`, a shared `BETTER_AUTH_SECRET` and `GAME_JWT_PRIVATE_KEY`, and an SMTP service that delivers verification and password-reset email. Set `API_ORIGIN` when building the portal so its auth rewrites target the API. `AUTH_TRUSTED_PROXIES` defaults to `loopback,uniquelocal` for Next.js/Caddy hops; set it to the deployed forwarding proxy IPs or CIDRs (including CDN/edge ranges) so auth and event rate limiting use client addresses.
+
+Player profiles (`/profile`) track XP (`200 * level + 200` per level), achievements, favorites, and recent play sessions. Authenticated and guest `GPSDK` clients can also use cloud saves (`data`), `leaderboard`, and `banner` placements (shown only while gameplay is stopped). Studio analytics (`/studio`) and admin CSV revenue imports (`/admin`) split portal traffic 50/50 and `?ref=` studio referrals 100%, while [plugins/unity/README.md](plugins/unity/README.md) documents the Unity WebGL `.jslib`, C# wrapper, and CSP-clean template.
+
+The SDK returns the signed user ID and username. A game backend verifies the RS256 token with `<PORTAL_ORIGIN>/.well-known/jwks.json` and checks the portal issuer, its own game ID as the audience, the `gp-game+jwt` token type, and expiry. Signing out ends the portal session and prevents further issuance. Already-issued game tokens expire after at most one hour.
+
+## Studio and QA
+
+A verified user can request a studio at `/studio`. A user with the `qa` or `admin` role grants studio access from `/admin`. The studio can then create game metadata and submit a ZIP containing the HTML5 build. Build checks run in the BullMQ worker started by `pnpm dev`. The review queue shows the results and lets QA play a private preview before publishing.
+
+The API and build worker use the same Redis `REDIS_URL`, optional `BUILD_QUEUE_PREFIX`, and S3 bucket credentials. Set a shared `GAME_PREVIEW_SECRET` of at least 32 characters on the API and game-edge Worker in production. Preview URLs expire after 15 minutes and use a different origin for every build. Keep game assets relative to the build entry point so they load under the preview and published paths.
+
+## Verification
+
+```sh
+pnpm check
+pnpm --filter @gp/e2e exec playwright install chromium
+pnpm e2e
+pnpm visual
+```
+
+`pnpm check` runs lint, type checks, and Vitest. Run `pnpm db:migrate` first to prepare the Compose Postgres database for the catalog integration tests.
+
+Playwright builds and starts the portal in production mode on port 3100 (with `ENABLE_DEV_PLAYER=true`), the API on 4100, game-edge on 8877, and the BullMQ worker. The email test uses Mailpit. The runner seeds a separate `game_platform_e2e` database and `game-builds-e2e` bucket. On an external Postgres instance, set `CATALOG_E2E_DATABASE_URL` to an existing database reserved for these fixtures.
+
+Open `e2e/visual-report/index.html` for all 16 Stitch references and the comparisons for home, browse, game details, preroll, sign-in, Studio, and QA at 1280px and 390px. Each comparison must meet the 12% pixel threshold. Set `VISUAL_MAX_DIFF_PERCENT` to override it. The comparison reroutes broken reference images to matching files from the local Stitch export when available.

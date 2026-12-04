@@ -1,0 +1,7 @@
+{
+  "name": "@gp/ui-tokens",
+  "private": true,
+  "type": "module",
+  "exports": "./preset.js",
+  "scripts": {"lint": "eslint ."}
+}

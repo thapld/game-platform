@@ -1,0 +1,13 @@
+{
+  "name": "@gp/sample-game",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./index.html": "./public/index.html",
+    "./game.js": "./public/game.js",
+    "./style.css": "./public/style.css"
+  },
+  "scripts": {
+    "lint": "eslint ."
+  }
+}

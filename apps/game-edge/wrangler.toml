@@ -1,0 +1,9 @@
+name = "game-platform-edge"
+main = "src/worker.ts"
+compatibility_date = "2026-12-04"
+workers_dev = false
+preview_urls = false
+
+[[r2_buckets]]
+binding = "GAME_BUILDS"
+bucket_name = "game-builds"

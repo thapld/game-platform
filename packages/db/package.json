@@ -1,0 +1,27 @@
+{
+  "name": "@gp/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/schema/catalog.ts",
+    "./auth": "./src/schema/auth.ts",
+    "./studio": "./src/schema/studio.ts",
+    "./player": "./src/schema/player.ts",
+    "./leaderboard": "./src/schema/leaderboard.ts",
+    "./events": "./src/schema/events.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "generate": "drizzle-kit generate",
+    "migrate": "drizzle-kit migrate"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.0",
+    "postgres": "^3.4.0"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.0"
+  }
+}

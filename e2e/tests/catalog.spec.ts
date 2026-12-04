@@ -1,0 +1,70 @@
+import { expect, test } from '@playwright/test';
+import { connectDatabase } from '@gp/db';
+import { events } from '@gp/db/events';
+import { and, eq, gte, inArray } from 'drizzle-orm';
+import { catalogEnv } from '../game-edge-env.js';
+
+test('a guest finds a game, finishes the preroll, and starts playing', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  const since = new Date();
+  await page.goto('/');
+  await page.getByRole('searchbox', { name: 'Search games' }).fill('neonn drift');
+  await page.getByRole('searchbox', { name: 'Search games' }).press('Enter');
+  await expect(page.getByRole('heading', { name: /Search results/ })).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: /Neon Drift 2099/ }).click();
+  const sessionStart = page.waitForResponse((res) =>
+    res.url().includes('/api/player/sessions/start') && res.request().method() === 'POST');
+  const adImpressionReq = page.waitForRequest((req) =>
+    req.url().endsWith('/api/events') && req.method() === 'POST' && Boolean(req.postData()?.includes('"adImpression"')));
+  await page.getByRole('button', { name: 'Start playing' }).click();
+  const ad = page.getByRole('dialog', { name: 'Advertisement' });
+  await expect(ad).toBeVisible();
+  await ad.getByRole('button', { name: 'Continue to game' }).click();
+  const [sessionRes, impression] = await Promise.all([sessionStart, adImpressionReq]);
+  expect(sessionRes.status()).toBe(201);
+  const { sessionId } = await sessionRes.json() as { sessionId: string };
+  expect(sessionId).toBeTruthy();
+  expect(JSON.parse(impression.postData() ?? '{}')).toMatchObject({ gameId: 'sample', eventType: 'adImpression', sessionId });
+  const game = page.frameLocator('iframe[title="Neon Drift 2099"]');
+  await expect(game.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+  await game.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.getByTestId('player')).toHaveAttribute('data-game-state', 'playing');
+  expect(errors).toEqual([]);
+
+  const { db, close } = connectDatabase(catalogEnv.DATABASE_URL);
+  try {
+    await expect.poll(async () => {
+      const rows = await db
+        .select({ eventType: events.eventType })
+        .from(events)
+        .where(and(
+          eq(events.gameId, 'sample'),
+          eq(events.sessionId, sessionId),
+          gte(events.occurredAt, since),
+          inArray(events.eventType, ['adImpression', 'loadingStop', 'gameplayStart']),
+        ));
+      return new Set(rows.map((r) => r.eventType)).size;
+    }, { timeout: 10_000 }).toBe(3);
+  } finally {
+    await close();
+  }
+});
+
+test('the localized game exposes its canonical link, structured data, and sitemap entry', async ({ page, request }) => {
+  await page.goto('/vi/game/neon-drift-2099');
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'http://localhost:3100/vi/game/neon-drift-2099');
+  const schema = await page.locator('script[type="application/ld+json"]').textContent();
+  expect(JSON.parse(schema ?? '{}')).toMatchObject({ '@type': 'VideoGame', inLanguage: 'vi' });
+  const response = await request.get('/sitemap.xml');
+  expect(response.ok()).toBe(true);
+  expect(await response.text()).toContain('http://localhost:3100/vi/game/neon-drift-2099');
+});
+
+test('random play routes to a playable catalog game', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Random game' }).click();
+  await expect(page).toHaveURL(/\/game\/neon-drift-2099$/);
+  await expect(page.getByRole('button', { name: 'Start playing' })).toBeVisible();
+});
