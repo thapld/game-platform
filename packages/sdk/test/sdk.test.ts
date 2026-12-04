@@ -22,14 +22,23 @@ test('disabled SDK rejects initialization and module calls', async () => {
 test('RPC pairs responses by id and times out when only unrelated responses arrive', async () => {
   const channel = new MessageChannel();
   const rpc = createRpc(channel.port1, 100);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
+    let sawLoadingStop!: () => void;
+    const loadingStopHandled = new Promise<void>((resolve) => { sawLoadingStop = resolve; });
     channel.port2.onmessage = ({ data }) => {
       channel.port2.postMessage(message('game.ack', {}));
       if (data.payload.event === 'loadingStart') channel.port2.postMessage(message('game.ack', {}, data.id));
+      if (data.payload.event === 'loadingStop') sawLoadingStop();
     };
     await expect(rpc.request(message('game.event', { event: 'loadingStart' }), 'game.ack')).resolves.toEqual({});
-    await expect(rpc.request(message('game.event', { event: 'loadingStop' }), 'game.ack')).rejects.toThrow('timed out');
+    const timedOut = rpc.request(message('game.event', { event: 'loadingStop' }), 'game.ack').catch((error: unknown) => error);
+    await loadingStopHandled;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    vi.advanceTimersByTime(100);
+    await expect(timedOut).resolves.toMatchObject({ message: expect.stringContaining('timed out') });
   } finally {
+    vi.useRealTimers();
     rpc.close();
     channel.port2.close();
   }
