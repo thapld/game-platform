@@ -1,4 +1,4 @@
-import { AD_COMPLETION_TIMEOUT_MS, REQUEST_TIMEOUT_MS, hostMessage, type GameMessage, type GameUser, type HostMessage, type Settings } from '@gp/protocol';
+import { ACCOUNT_LINK_TIMEOUT_MS, AD_COMPLETION_TIMEOUT_MS, REQUEST_TIMEOUT_MS, hostMessage, type GameMessage, type GameUser, type HostMessage, type Settings } from '@gp/protocol';
 
 type Reply = Exclude<HostMessage, { type: 'sdk.handshake' | 'settings.changed' | 'ad.started' | 'auth.changed' }>;
 type ReplyPayload = { [Message in Reply as Message['type']]: Message['payload'] };
@@ -39,7 +39,8 @@ export function createRpc(port: MessagePort, timeoutMs = REQUEST_TIMEOUT_MS, onS
         cleanup();
         reject(new Error(`SDK request timed out: ${outbound.type}`));
       }
-      let timer = setTimeout(expire, timeoutMs);
+      // The account link prompt waits for the player to answer a portal modal.
+      let timer = setTimeout(expire, outbound.type === 'user.linkPrompt' ? Math.max(timeoutMs, ACCOUNT_LINK_TIMEOUT_MS) : timeoutMs);
 
       pending.set(outbound.id, {
         started: outbound.type === 'ad.request' ? () => {

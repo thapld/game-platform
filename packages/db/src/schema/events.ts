@@ -14,6 +14,8 @@ export const analyticsEventTypes = [
   'adImpression',
   'happytime',
   'heartbeat',
+  'error',
+  'launch',
 ] as const;
 
 export type AnalyticsEventType = (typeof analyticsEventTypes)[number];

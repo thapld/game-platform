@@ -68,8 +68,8 @@ test('accepts a matching portal handshake and receives settings updates', async 
     expect(sdk.systemInfo).toEqual(info);
     const unsubscribe = sdk.game.addSettingsChangeListener(settingsChanged);
     channel.port2.postMessage(message('settings.changed', { muteAudio: true }));
-    await vi.waitFor(() => expect(settingsChanged).toHaveBeenCalledExactlyOnceWith({ muteAudio: true }));
-    expect(sdk.game.settings).toEqual({ muteAudio: true });
+    await vi.waitFor(() => expect(settingsChanged).toHaveBeenCalledExactlyOnceWith({ muteAudio: true, disableChat: false }));
+    expect(sdk.game.settings).toEqual({ muteAudio: true, disableChat: false });
     unsubscribe();
   } finally {
     channel.port1.close();
