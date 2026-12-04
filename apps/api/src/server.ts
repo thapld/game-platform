@@ -9,9 +9,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 try {
-  const address = await app.listen({ host: process.env.HOST ?? '127.0.0.1', port });
-  console.log(`API listening at ${address}`);
+  await app.listen({ host: process.env.HOST ?? '127.0.0.1', port });
 } catch (error) {
-  console.error(error);
+  if (app.log.level === 'silent') console.error(error);
+  else app.log.error({ err: error }, 'API startup failed');
   process.exitCode = 1;
 }

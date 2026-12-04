@@ -5,6 +5,7 @@ import createNextIntlPlugin from 'next-intl/plugin';
 const envFile = resolve('../../.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
+const standalone = process.env.GP_STANDALONE === '1';
 const api = new URL(process.env.API_ORIGIN ?? 'http://localhost:4000').origin;
 
 // Rewritten /api requests are proxied with a clone of the body capped at 10 MB by default, and the
@@ -17,9 +18,11 @@ if (!Number.isSafeInteger(maxBuildMb) || maxBuildMb < 1 || maxBuildMb > 200) {
 const proxyClientMaxBodySize = Math.max(maxBuildMb + 1, 9) * 1024 * 1024;
 
 export default createNextIntlPlugin()({
+  ...(standalone && { output: 'standalone', outputFileTracingRoot: resolve('../..') }),
+  images: { formats: ['image/avif', 'image/webp'], qualities: [60, 75] },
   devIndicators: false,
   agentRules: false,
-  experimental: { agentUpgrade: false, proxyClientMaxBodySize },
+  experimental: { agentUpgrade: false, ...(!standalone && { proxyClientMaxBodySize }) },
   async headers() {
     // public/sdk/v1.js is rebuilt on every deploy under a stable URL, so caches revalidate quickly.
     return [{
@@ -32,6 +35,7 @@ export default createNextIntlPlugin()({
     }];
   },
   async rewrites() {
+    if (standalone) return [];
     return [
       { source: '/api/auth/:path*', destination: `${api}/api/auth/:path*` },
       { source: '/api/player-auth/:path*', destination: `${api}/api/player-auth/:path*` },

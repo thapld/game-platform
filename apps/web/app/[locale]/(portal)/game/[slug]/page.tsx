@@ -6,6 +6,7 @@ import { setRequestLocale } from 'next-intl/server';
 import { Link } from '../../../../../i18n/navigation';
 import { absolutePath, catalogMetadata, findGame, portalOrigin } from '../../catalog';
 import { GameCard, portalContent, surfaceCard } from '../../cards';
+import { coverImage } from '../../cover-image';
 import { catalogCopy, formatPlayers, type Locale } from '../../copy';
 import { catalogAdProvider } from './ad-config';
 import { LeaderboardTab } from './leaderboard-tab';
@@ -62,7 +63,7 @@ export default async function GamePage({ params }: Props) {
       </nav>
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <div className="flex min-w-0 flex-col gap-5 lg:col-span-8 lg:gap-6">
-          <CatalogPlayer key={game.id} gameId={game.id} locale={locale} title={title} image={game.coverUrl} playerCount={game.playerCount} rating={game.rating} gameUrl={gameUrl(game.id, game.liveBuildId)} adMode={adMode} google={google} sample={game.id === 'sample'} />
+          <CatalogPlayer key={game.id} gameId={game.id} locale={locale} title={title} image={coverImage(game, '(max-width: 1023px) 100vw, 60vw')} playerCount={game.playerCount} rating={game.rating} gameUrl={gameUrl(game.id, game.liveBuildId)} adMode={adMode} google={google} sample={game.id === 'sample'} />
           <section className={`${surfaceCard} space-y-3 p-4 lg:space-y-5 lg:p-6`}>
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -93,7 +94,7 @@ export default async function GamePage({ params }: Props) {
               <div key={item.id} className={index >= 2 ? 'max-lg:hidden' : ''}>
                 <div className="lg:hidden"><GameCard game={item} locale={locale} compact /></div>
                 <Link href={`/game/${item.slug}`} className={`${surfaceCard} hidden min-w-0 items-center gap-3 p-2.5 lg:flex`}>
-                  {item.coverUrl && <img src={item.coverUrl} alt="" className="aspect-video w-28 shrink-0 rounded-md object-cover" />}
+                  {item.coverUrl && <img {...coverImage(item, "112px")} loading="lazy" fetchPriority="low" alt="" className="aspect-video w-28 shrink-0 rounded-md object-cover" />}
                   <span className="min-w-0"><strong className="block truncate text-title-md">{item.title[locale]}</strong><span className="block truncate text-body-sm">{formatPlayers(item.playerCount)} {copy.playing}</span></span>
                 </Link>
               </div>

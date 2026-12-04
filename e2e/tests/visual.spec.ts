@@ -98,7 +98,10 @@ test('renders Stitch references and compares implemented routes', async ({ page 
       await expect(page.getByRole('heading', { name: /Neon Drift 2099|Kết quả tìm kiếm/ }).first()).toBeVisible();
     }
     await page.evaluate(async () => {
-      await Promise.allSettled(Array.from(document.images, (img) => img.decode()));
+      // The screenshot fixture explicitly loads every image, including offscreen cards.
+      const images = Array.from(document.images);
+      for (const image of images) image.loading = 'eager';
+      await Promise.allSettled(images.map((image) => image.decode()));
     });
     const actual = await page.screenshot({ ...screenshot, path: join(report, `${screen}-app.png`) });
     const diff = new PNG({ width, height });

@@ -1,9 +1,6 @@
 'use client';
 
-import {
-  createAdController, createBannerController, createHostBridge, createPortalAchievements, createPortalAuth,
-  createPortalData, createPortalLeaderboard, mockAdProvider, portalHouseAdProvider, type HouseCreative, type Placement,
-} from '@gp/host-bridge';
+import type { createAdController, createHostBridge, HouseCreative, Placement } from '@gp/host-bridge';
 import { ArrowLeft, Maximize, Play, SkipForward, Star, Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GameAuthPrompt } from '../../../(auth)/game-auth-prompt';
@@ -21,7 +18,7 @@ interface AdSession {
 }
 
 export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCount, rating, adMode, google, sample }: {
-  locale: Locale; title: string; image: string; gameId: string; gameUrl: string | null; playerCount: number; rating: number;
+  locale: Locale; title: string; image: { src: string; srcSet?: string; sizes?: string }; gameId: string; gameUrl: string | null; playerCount: number; rating: number;
   adMode: 'mock' | 'house' | 'disabled';
   google?: { publisher: string; testMode: boolean };
   sample: boolean;
@@ -142,6 +139,16 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
 
     startingRef.current = true;
     setState('starting');
+    const runtime = await import('@gp/host-bridge').catch(() => null);
+    if (!mountedRef.current) return;
+    if (!runtime) {
+      startingRef.current = false;
+      setNotice(true);
+      setState('idle');
+      return;
+    }
+    const { createAdController, createBannerController, createHostBridge, createPortalAchievements, createPortalAuth,
+      createPortalData, createPortalLeaderboard, mockAdProvider, portalHouseAdProvider, h5AdProvider } = runtime;
     const sessionPromise = fetch('/api/player/sessions/start', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -171,7 +178,7 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
     });
     const houseAds = portalHouseAdProvider(overlay);
     const ads = createAdController({
-      provider: google ? googleAdProvider((show) => setReward(() => show), () => setReward(null))
+      provider: google ? googleAdProvider(h5AdProvider, (show) => setReward(() => show), () => setReward(null))
         : adMode === 'mock' ? mockAdProvider(overlay)
         : adMode === 'house' ? houseAds : { show: async () => 'adsDisabled' },
       fallback: google ? houseAds : undefined,
@@ -247,7 +254,7 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
             </>
           ) : (
             <>
-              {image && <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover" fetchPriority="high" />}
+              {image.src && <img {...image} alt="" className="absolute inset-0 h-full w-full object-cover" fetchPriority="high" />}
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 p-4 text-center text-white lg:gap-4 lg:bg-black/65 lg:p-6">
                 <span className="rounded-full bg-accent px-2.5 py-0.5 text-label-sm text-on-accent lg:px-3 lg:py-1 lg:text-label-md"><span className="hidden lg:inline">HTML5 · </span>{copy.instant}</span>
                 <h1 className="text-balance font-display text-display-lg-mobile lg:text-display-lg">{title}</h1>
@@ -288,7 +295,7 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
             </header>
             <div className="flex flex-1 items-center lg:block">
               <section className="relative isolate flex min-h-[420px] w-full flex-col justify-between gap-6 overflow-hidden rounded-lg bg-dark-surface-container-lowest p-4 shadow-xl lg:aspect-video lg:p-5">
-                {image && <img src={image} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-25 lg:opacity-30" />}
+                {image.src && <img {...image} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-25 lg:opacity-30" />}
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <span className="rounded-full bg-accent px-2.5 py-0.5 text-label-sm text-on-accent lg:px-3 lg:py-1">{copy.advertisement} · 0:0{remaining}</span>

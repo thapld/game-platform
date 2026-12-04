@@ -66,3 +66,13 @@ pnpm visual
 Playwright builds and starts the portal in production mode on port 3100 (with `ENABLE_DEV_PLAYER=true`), the API on 4100, game-edge on 8877, and the BullMQ worker. The email test uses Mailpit. The runner seeds a separate `game_platform_e2e` database and `game-builds-e2e` bucket. On an external Postgres instance, set `CATALOG_E2E_DATABASE_URL` to an existing database reserved for these fixtures.
 
 Open `e2e/visual-report/index.html` for all 16 Stitch references and the comparisons for home, browse, game details, preroll, sign-in, Studio, and QA at 1280px and 390px. Each comparison must meet the 12% pixel threshold. Set `VISUAL_MAX_DIFF_PERCENT` to override it. The comparison reroutes broken reference images to matching files from the local Stitch export when available.
+
+## Production packaging
+
+Run `pnpm prod:smoke` from the repository root. Docker, OpenSSL, ZIP and the Playwright Chromium install are required. The command builds both images, creates an isolated Compose project with a temporary certificate and database, and runs the smoke flow over HTTPS. It uses loopback port 2443 by default. Set `GP_SMOKE_PORT` to use another free port. The smoke flow verifies the portal, game origin, preroll, email registration and ZIP upload through Caddy.
+
+Run `pnpm e2e --project=perf` to check the mobile home and game pages with Lighthouse CI over the local HTTPS Caddy stack and verify the browser SDK gzip budget. The Lighthouse budgets use the median of three measurements per page and measure script transfer bytes.
+
+The production Compose file takes prebuilt `GP_WEB_IMAGE` and `GP_SERVER_IMAGE` tags. Build the web image with `PORTAL_ORIGIN` and `GAME_ORIGIN_PATTERN` build arguments so the SDK and game URLs match the runtime origins. Supply `GP_ENV_FILE` and the Compose interpolation environment with the production Postgres, Redis, RustFS, auth and SMTP settings. The TLS directory in `GP_TLS_DIR` must contain `origin.pem` and `origin-key.pem`. Set `PORTAL_HOST`, `GAME_DOMAIN`, `CADDY_ALLOWED_IPS` and `CADDY_TRUSTED_PROXIES` for the deployment.
+
+Caddy publishes port 2443 and forwards the portal's `/api/*` routes and JWKS directly to Fastify. Next.js serves portal pages and the SDK, and game-edge serves the separate game domains. The worker records its heartbeat in Redis and checks the portal SDK, published game pages and their private RustFS manifests hourly. Set `ALERT_EMAIL` to receive one email after two consecutive failures and another only after recovery and a new failure sequence.

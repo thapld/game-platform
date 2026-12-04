@@ -1,0 +1,172 @@
+name: gp
+
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-server: &server
+  <<: *runtime
+  image: ${GP_SERVER_IMAGE:?Set GP_SERVER_IMAGE}
+  env_file: ${GP_ENV_FILE:?Set GP_ENV_FILE}
+  environment:
+    NODE_ENV: production
+    API_ORIGIN: http://api:4000
+    AUTH_TRUSTED_PROXIES: ${CADDY_ADDRESS:-172.30.244.2}
+    GAME_EDGE_TRUSTED_PROXIES: ${CADDY_ADDRESS:-172.30.244.2}
+  networks: [backend]
+
+x-health: &health
+  interval: 5s
+  timeout: 4s
+  retries: 24
+  start_period: 10s
+
+services:
+  postgres:
+    <<: *runtime
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gp}
+      POSTGRES_DB: ${POSTGRES_DB:-game_platform}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+
+  redis:
+    <<: *runtime
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis:/data]
+    networks: [backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "redis-cli", "ping"]
+
+  rustfs:
+    <<: *runtime
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes: [rustfs:/data]
+    networks: [backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+
+  migrate:
+    <<: *server
+    restart: "no"
+    working_dir: /app/packages/db
+    command: ["./node_modules/.bin/drizzle-kit", "migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *server
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4000
+      API_ORIGIN: http://api:4000
+      AUTH_TRUSTED_PROXIES: ${CADDY_ADDRESS:-172.30.244.2}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+  web:
+    <<: *runtime
+    image: ${GP_WEB_IMAGE:?Set GP_WEB_IMAGE}
+    environment:
+      API_ORIGIN: http://api:4000
+      PORTAL_ORIGIN: ${PORTAL_ORIGIN:?Set PORTAL_ORIGIN}
+      PORTAL_NAME: ${PORTAL_NAME:-Kinetic Play}
+      GAME_ORIGIN_PATTERN: ${GAME_ORIGIN_PATTERN:?Set GAME_ORIGIN_PATTERN}
+      CATALOG_AD_PROVIDER: ${CATALOG_AD_PROVIDER:?Set CATALOG_AD_PROVIDER}
+      CATALOG_H5_PUBLISHER: ${CATALOG_H5_PUBLISHER:-}
+      CATALOG_H5_TEST: ${CATALOG_H5_TEST:-false}
+    networks: [backend]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/sdk/v1.js').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+  worker:
+    <<: *server
+    working_dir: /app/apps/worker
+    command: ["./node_modules/.bin/tsx", "src/runner.ts"]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "./node_modules/.bin/tsx", "src/operations/check-health.ts"]
+
+  game-edge:
+    <<: *server
+    environment:
+      NODE_ENV: production
+      GAME_EDGE_PORT: 8787
+      GAME_EDGE_TRUSTED_PROXIES: ${CADDY_ADDRESS:-172.30.244.2}
+    working_dir: /app/apps/game-edge
+    command: ["./node_modules/.bin/tsx", "src/main.ts"]
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+  caddy:
+    <<: *runtime
+    image: caddy:2.10-alpine
+    environment:
+      PORTAL_HOST: ${PORTAL_HOST:?Set PORTAL_HOST}
+      GAME_DOMAIN: ${GAME_DOMAIN:?Set GAME_DOMAIN}
+      CADDY_ALLOWED_IPS: ${CADDY_ALLOWED_IPS:?Set CADDY_ALLOWED_IPS}
+      CADDY_TRUSTED_PROXIES: ${CADDY_TRUSTED_PROXIES:?Set CADDY_TRUSTED_PROXIES}
+    ports: ["${CADDY_BIND:-0.0.0.0}:${CADDY_PORT:-2443}:2443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${GP_TLS_DIR:?Set GP_TLS_DIR}:/run/gp-tls:ro
+    networks:
+      backend:
+        ipv4_address: ${CADDY_ADDRESS:-172.30.244.2}
+    depends_on:
+      web:
+        condition: service_healthy
+      game-edge:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1:2443/__caddy_health"]
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: ${GP_SUBNET:-172.30.244.0/24}
+          ip_range: ${GP_DYNAMIC_SUBNET:-172.30.244.128/25}
+
+volumes:
+  postgres:
+  redis:
+  rustfs:

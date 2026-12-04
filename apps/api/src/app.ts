@@ -29,7 +29,17 @@ export function resolveTrustProxy(raw = process.env.AUTH_TRUSTED_PROXIES): boole
 }
 
 export function buildApp({ auth }: { auth?: AuthOverrides } = {}) {
-  const app = Fastify({ trustProxy: resolveTrustProxy() });
+  const app = Fastify({
+    trustProxy: resolveTrustProxy(),
+    logger: process.env.NODE_ENV === 'production' ? {
+      redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers.set-cookie', '*.password'],
+      serializers: {
+        req(request) {
+          return { method: request.method, path: request.url?.split('?')[0] };
+        },
+      },
+    } : false,
+  });
   const { db, close } = connectDatabase(databaseUrl());
 
   const authConfig = configureAuth(db, auth);
@@ -37,7 +47,9 @@ export function buildApp({ auth }: { auth?: AuthOverrides } = {}) {
   app.decorate('portalUser', createPortalSession(authConfig.auth, db));
   app.decorate('portalOrigin', authConfig.portalOrigin);
   app.addHook('onClose', close);
-  app.get('/health', async () => ({ status: 'ok' }));
+  for (const path of ['/health', '/api/health']) {
+    app.get(path, async () => ({ status: 'ok' }));
+  }
   void app.register(catalogRoutes);
   void app.register(authRoutes, authConfig);
   void app.register(studioRoutes);
