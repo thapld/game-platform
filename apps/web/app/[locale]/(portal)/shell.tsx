@@ -69,7 +69,7 @@ export function PortalShell({ locale, brand, children }: { locale: Locale; brand
           <div className="flex min-w-0 flex-1 items-center gap-2 font-headline lg:hidden">
             {browse ? <><Link aria-label={copy.back} href="/" className={headerButton}><ArrowLeft size={17} aria-hidden /></Link>{copy.browse}</> : <>{brandIcon}{brand}</>}
           </div>
-          {isPublic && <div className="order-last w-full min-w-0 lg:order-none lg:flex-1"><Suspense><SearchBox locale={locale} /></Suspense></div>}
+          {isPublic && <div className={`order-last w-full min-w-0 lg:order-none lg:flex-1 ${profile ? 'hidden lg:block' : ''}`}><Suspense><SearchBox locale={locale} /></Suspense></div>}
           {!browse && isPublic && <Link href="/random" prefetch={false} className="hidden items-center gap-2 rounded-md bg-light-secondary-container px-4 py-2 text-label-lg text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container lg:flex"><Shuffle size={18} aria-hidden />{copy.random}</Link>}
           <Suspense><ShellControls /></Suspense>
           {isPublic && <PortalAccountLink locale={locale} />}

@@ -95,7 +95,7 @@ function AchievementCard({ item, index, locale }: { item: ProfileAchievement; in
       </div>
 
       {item.unlocked ? (
-        <div className="flex items-center justify-between pt-1">
+        <div className="hidden items-center justify-between pt-1 lg:flex">
           <span className="rounded-full bg-light-secondary-container px-2.5 py-0.5 text-label-sm text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
             {vi ? 'Đã mở khóa' : 'Unlocked'}
           </span>
@@ -116,7 +116,7 @@ function AchievementCard({ item, index, locale }: { item: ProfileAchievement; in
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-between pt-1">
+        <div className="hidden items-center justify-between pt-1 lg:flex">
           <span className="rounded-full bg-light-surface-container px-2.5 py-0.5 text-label-sm text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
             {vi ? 'Chưa mở khóa' : 'Locked'}
           </span>
@@ -389,7 +389,7 @@ export function ProfileView({
       {/* Tab Panel 1: Achievements */}
       {tab === 'achievements' && (
         <section id="panel-achievements" role="tabpanel" aria-labelledby="tab-achievements" className="flex flex-col gap-4">
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="hidden items-baseline justify-between gap-2 lg:flex">
             <h2 className="font-headline text-title-lg lg:text-headline-md">
               {vi ? 'Huy hiệu & Thành tích' : 'Badges & Achievements'}
             </h2>
