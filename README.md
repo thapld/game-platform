@@ -23,7 +23,7 @@ pnpm dev
 | API health | http://localhost:4000/health |
 | Postgres | 127.0.0.1:55432 |
 | Redis | 127.0.0.1:56379 |
-| MinIO API / console | http://localhost:9000 / http://localhost:9001 |
+| RustFS S3 API (console disabled) | http://localhost:9000 |
 | Mailpit SMTP / inbox | 127.0.0.1:1025 / http://localhost:8025 |
 
 English uses `/` and Vietnamese uses `/vi`. The theme control saves the selected theme in a cookie. `PORTAL_NAME` configures the displayed brand. The values in `.env.example` are for local development.

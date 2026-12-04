@@ -47,3 +47,5 @@ export function createGameHandler(store: GameStore, config: HostingConfig & { ga
     return new Response(object.body, init);
   };
 }
+
+export { storageConfig, storageDefaults, type StorageConfig, type StorageEnv } from './storage.js';
