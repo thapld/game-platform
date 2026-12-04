@@ -9,7 +9,7 @@ import {
   type GameMessage,
   type HostMessage,
 } from '@gp/protocol';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 type AchievementRequest = Extract<GameMessage, { type: 'achievements.unlock' | 'achievements.progress' | 'achievements.list' }>;
 
@@ -52,6 +52,8 @@ export async function respondToAchievements(
   }
 }
 
+const unlockResponse = z.object(achievementUnlockResult.shape);
+const progressResponse = z.object(achievementProgressResult.shape);
 const listResponse = z.object({ achievements: z.array(achievementItem) });
 
 export function createPortalAchievements(gameId: string): BridgeAchievements {
@@ -67,7 +69,7 @@ export function createPortalAchievements(gameId: string): BridgeAchievements {
       if (!response.ok) {
         return { id, unlocked: false, newlyUnlocked: false, xpAwarded: 0, achievement: null };
       }
-      return achievementUnlockResult.strip().parse(await response.json());
+      return unlockResponse.parse(await response.json());
     },
     async progress(id, value) {
       const response = await fetch('/api/player/achievements/progress', {
@@ -80,7 +82,7 @@ export function createPortalAchievements(gameId: string): BridgeAchievements {
       if (!response.ok) {
         return { id, progress: 0, unlocked: false, newlyUnlocked: false, xpAwarded: 0, achievement: null };
       }
-      return achievementProgressResult.strip().parse(await response.json());
+      return progressResponse.parse(await response.json());
     },
     async list() {
       const response = await fetch(`/api/player/achievements?gameId=${encodeURIComponent(gameId)}`, {

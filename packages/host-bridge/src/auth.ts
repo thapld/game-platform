@@ -1,5 +1,5 @@
 import { gameUser, message, type AccountLinkResponse, type GameMessage, type GameUser, type HostMessage } from '@gp/protocol';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 type UserRequest = Extract<GameMessage, { type: 'user.get' | 'user.prompt' | 'user.token' | 'user.linkPrompt' }>;
 
@@ -28,8 +28,8 @@ export async function respondToAuth(request: UserRequest, auth: BridgeAuth | und
   }
 }
 
-const session = z.object({ user: gameUser.strip().nullable() });
-const token = z.object({ token: z.string().min(1).max(4096) });
+const session = z.object({ user: z.nullable(z.object(gameUser.shape)) });
+const token = z.object({ token: z.string().check(z.minLength(1), z.maxLength(4096)) });
 
 export function createPortalAuth(
   gameId: string, open: () => boolean, showAccountLinkPrompt?: () => Promise<AccountLinkResponse>,

@@ -3,7 +3,7 @@ import {
   systemInfo as systemInfoSchema, type GameErrorReport, type GameEvent, type LeaderboardEntry, type MessageTarget, type Settings,
   type SystemInfo, type WindowMessage,
 } from '@gp/protocol';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { respondToAuth, type BridgeAuth } from './auth';
 import { respondToAchievements, type BridgeAchievements } from './achievements';
 import type { createAdController } from './ads';
