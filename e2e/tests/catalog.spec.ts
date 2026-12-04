@@ -68,3 +68,48 @@ test('random play routes to a playable catalog game', async ({ page }) => {
   await expect(page).toHaveURL(/\/game\/neon-drift-2099$/);
   await expect(page.getByRole('button', { name: 'Start playing' })).toBeVisible();
 });
+
+test('the game page records the SDK launch time and uncaught game errors', async ({ page }) => {
+  const since = new Date();
+  await page.goto('/game/neon-drift-2099');
+  const sessionStart = page.waitForResponse((res) =>
+    res.url().includes('/api/player/sessions/start') && res.request().method() === 'POST');
+  const launchReq = page.waitForRequest((req) =>
+    req.url().endsWith('/api/events') && req.method() === 'POST' && Boolean(req.postData()?.includes('"launch"')));
+  await page.getByRole('button', { name: 'Start playing' }).click();
+  await page.getByRole('dialog', { name: 'Advertisement' }).getByRole('button', { name: 'Continue to game' }).click();
+  const { sessionId } = await (await sessionStart).json() as { sessionId: string };
+  const launch = JSON.parse((await launchReq).postData() ?? '{}') as { metadata?: { ms?: unknown } };
+  expect(launch).toMatchObject({ gameId: 'sample', eventType: 'launch', sessionId });
+  expect(Number.isInteger(launch.metadata?.ms) && (launch.metadata?.ms as number) >= 0).toBe(true);
+
+  const game = page.frameLocator('iframe[title="Neon Drift 2099"]');
+  await expect(game.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+  const message = `e2e uncaught ${since.getTime()}`;
+  const errorReq = page.waitForRequest((req) =>
+    req.url().endsWith('/api/events') && req.method() === 'POST' && Boolean(req.postData()?.includes(message)));
+  const gameFrame = page.frames().find((frame) => frame.url().startsWith(catalogEnv.GAME_ORIGIN_PATTERN.replace('{gameId}', 'sample')));
+  expect(gameFrame).toBeDefined();
+  await gameFrame!.evaluate((text) => { setTimeout(() => { throw new Error(text); }); }, message);
+  expect(JSON.parse((await errorReq).postData() ?? '{}')).toMatchObject({
+    gameId: 'sample', eventType: 'error', sessionId, metadata: { kind: 'error', message: expect.stringContaining(message) },
+  });
+
+  const { db, close } = connectDatabase(catalogEnv.DATABASE_URL);
+  try {
+    await expect.poll(async () => {
+      const rows = await db
+        .select({ eventType: events.eventType, metadata: events.metadata })
+        .from(events)
+        .where(and(
+          eq(events.gameId, 'sample'),
+          eq(events.sessionId, sessionId),
+          gte(events.occurredAt, since),
+          inArray(events.eventType, ['launch', 'error']),
+        ));
+      return rows.map((row) => row.eventType).sort();
+    }, { timeout: 10_000 }).toEqual(['error', 'launch']);
+  } finally {
+    await close();
+  }
+});
