@@ -1,3 +1,4 @@
+import { GameReport } from './game-report';
 import { buildIdPattern, gameIdPattern, gameOriginFor, gameOriginPatternFrom } from '@gp/hosting/origin';
 import { ChevronRight } from 'lucide-react';
 import { notFound } from 'next/navigation';
@@ -82,6 +83,7 @@ export default async function GamePage({ params }: Props) {
             </div>}
           </section>
           <PlayerActions gameId={game.id} locale={locale} initialPlayerCount={game.playerCount} initialRating={game.rating} />
+          <GameReport slug={game.slug} locale={locale} />
           <LeaderboardTab gameId={game.id} locale={locale} />
         </div>
         {related.length > 0 && <aside aria-label={copy.similar} className="min-w-0 space-y-3 lg:col-span-4 lg:space-y-4">

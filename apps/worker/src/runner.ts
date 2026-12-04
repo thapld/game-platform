@@ -49,6 +49,8 @@ await Promise.all([
   worker.waitUntilReady(),
   statsWorker.waitUntilReady(),
   revenueWorker.waitUntilReady(),
+  statsQueue.upsertJobScheduler('catalog-trends', { pattern: '20 * * * *' }, { name: 'catalog-trends', data: {} }),
+  statsQueue.upsertJobScheduler('account-purge', { pattern: '15 * * * *' }, { name: 'purge-accounts', data: {} }),
   statsQueue.upsertJobScheduler('daily-stats-rollup', { pattern: '5 0 * * *' }, { name: 'rollup', data: {} }),
 ]);
 console.log('Build worker ready');

@@ -62,7 +62,7 @@ test('studio approval and membership guard game management and build uploads', a
   const { connectDatabase, databaseUrl } = await import('@gp/db');
   const { categories, games } = await import('@gp/db/catalog');
   const { users } = await import('@gp/db/auth');
-  const { studios } = await import('@gp/db/studio');
+  const { studioAgreements, studios } = await import('@gp/db/studio');
   const { eq, inArray } = await import('drizzle-orm');
   const { studioRoutes } = await import('../src/studio/routes.js');
   const { db, close } = connectDatabase(databaseUrl());
@@ -100,10 +100,14 @@ test('studio approval and membership guard game management and build uploads', a
     expect(zeroState.statusCode).toBe(200);
     expect(zeroState.json()).toMatchObject({ studios: [], games: [], builds: [] });
 
-    const created = await app.inject({ method: 'POST', url: '/api/studio', headers, payload: { name: 'Mobile Games' } });
+    const requestStudio = { method: 'POST', url: '/api/studio', headers, payload: { name: 'Mobile Games' } } as const;
+    expect((await app.inject(requestStudio)).statusCode).toBe(400);
+    const created = await app.inject({ ...requestStudio, payload: { ...requestStudio.payload, agreementVersion: '2026-12-04' } });
     expect(created.statusCode).toBe(201);
     studioId = created.json().studio.id as string;
     expect(created.json().studio.status).toBe('pending');
+    expect(await db.select().from(studioAgreements).where(eq(studioAgreements.studioId, studioId)))
+      .toMatchObject([{ acceptedBy: owner, version: '2026-12-04', acceptedAt: expect.any(Date) }]);
     const createGame = { method: 'POST', url: `/api/studio/${studioId}/games`, headers, payload: { ...metadata, slug } } as const;
     expect((await app.inject(createGame)).statusCode).toBe(403);
     await db.update(studios).set({ status: 'approved' }).where(eq(studios.id, studioId));
@@ -219,6 +223,8 @@ test('build uploads stream into S3 storage, enforce size and type, remove partia
   try {
     await s3.send(new CreateBucketCommand({ Bucket: bucket }));
     await app.register(studioRoutes);
+    const { catalogRoutes } = await import('../src/catalog/routes.js');
+    await app.register(catalogRoutes);
     await db.insert(users).values([owner, outsider].map((id) => ({ id, name: id, username: id, email: `${id}@example.com` })));
     await db.insert(studios).values({ id: studioId, name: 'Submit Studio', refCode: `ref-${token}`, status: 'approved' });
     await db.insert(studioMembers).values({ studioId, userId: owner });
@@ -315,6 +321,24 @@ test('build uploads stream into S3 storage, enforce size and type, remove partia
 
     const dashboard = await app.inject({ url: '/api/studio', headers: { authorization: owner } });
     expect(dashboard.json().builds.map((b: { id: string }) => b.id)).toEqual([build.id]);
+
+    const { default: sharp } = await import('sharp');
+    const image = await sharp({ create: { width: 1280, height: 720, channels: 3, background: '#126d7f' } }).png().toBuffer();
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'cover.png');
+    const upload = new Response(form);
+    const response = await app.inject({
+      method: 'POST', url: `/api/studio/games/${gameId}/cover`,
+      payload: Buffer.from(await upload.arrayBuffer()),
+      headers: { 'content-type': upload.headers.get('content-type')!, origin, authorization: owner },
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    const { coverVariants } = response.json();
+    for (const width of [320, 640, 1280]) {
+      const cover = await app.inject(coverVariants[width]);
+      expect(cover.headers['content-type']).toBe('image/webp');
+      expect(await sharp(cover.rawPayload).metadata()).toMatchObject({ width, format: 'webp' });
+    }
   } finally {
     vi.unstubAllEnvs();
     await app.close();

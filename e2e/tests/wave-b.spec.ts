@@ -57,7 +57,9 @@ test('signed-in player unlocks achievements, persists cloud save, submits leader
     expect(uploaded.status(), await uploaded.text()).toBe(201);
     const { build } = await uploaded.json() as { build: { id: string; status: string; size: number } };
     expect(build).toMatchObject({ status: 'uploaded', size: zip.length });
-    await expect.poll(async () => (await qaClient.request.get(`/api/qa/builds/${build.id}/preview`)).status(), { timeout: 20_000 }).toBe(200);
+    await expect.poll(async () => (await studioClient.request.get(`/api/studio/builds/${build.id}/preview`)).status(), { timeout: 20_000 }).toBe(200);
+    await post(studioClient.request, `/api/studio/builds/${build.id}/tested`, {});
+    await post(studioClient.request, `/api/studio/builds/${build.id}/submit`, {});
 
     await qaClient.goto('/admin');
     await qaClient.getByRole('button', { name: new RegExp(title) }).click();
@@ -78,6 +80,7 @@ test('signed-in player unlocks achievements, persists cloud save, submits leader
     await page.getByLabel('Display name').fill('Wave B Player');
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('checkbox', { name: 'I am at least 13 years old' }).check();
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page.getByRole('status')).toContainText('Check your email');
 

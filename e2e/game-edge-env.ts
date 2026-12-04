@@ -30,5 +30,4 @@ export const catalogEnv = {
   SMTP_USER: '',
   SMTP_PASSWORD: '',
   GOOGLE_CLIENT_ID: '',
-  DISCORD_CLIENT_ID: '',
 };

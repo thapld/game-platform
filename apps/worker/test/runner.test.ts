@@ -121,8 +121,8 @@ test('build worker validates uploads, stages previews with manifest last, and ne
     await queue.add('check', { buildId: invalidBuildId }, { jobId: invalidBuildId });
     await queue.add('check', { buildId: missingBuildId }, { jobId: missingBuildId, attempts: 1 });
 
-    const validRow = await waitForStatus(validBuildId, ['in_review', 'rejected']);
-    assert.equal(validRow.status, 'in_review');
+    const validRow = await waitForStatus(validBuildId, ['ready_for_review', 'rejected']);
+    assert.equal(validRow.status, 'ready_for_review');
     assert.equal(validRow.checks.every((c) => c.passed), true);
 
     const previewPrefix = `previews/${gameId}/${validBuildId}/`;
@@ -145,13 +145,13 @@ test('build worker validates uploads, stages previews with manifest last, and ne
     assert.ok(manifestMeta?.LastModified && indexObj?.LastModified);
     assert.ok(manifestMeta.LastModified.getTime() >= indexObj.LastModified.getTime());
 
-    const invalidRow = await waitForStatus(invalidBuildId, ['in_review', 'rejected']);
+    const invalidRow = await waitForStatus(invalidBuildId, ['ready_for_review', 'rejected']);
     assert.equal(invalidRow.status, 'rejected');
     assert.equal(invalidRow.checks.find((c) => c.id === 'index')?.passed, false);
     const invalidPreview = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: `previews/${gameId}/${invalidBuildId}/` }));
     assert.equal(invalidPreview.Contents?.length ?? 0, 0);
 
-    const missingRow = await waitForStatus(missingBuildId, ['in_review', 'rejected']);
+    const missingRow = await waitForStatus(missingBuildId, ['ready_for_review', 'rejected']);
     assert.equal(missingRow.status, 'rejected');
     assert.equal(missingRow.checks.find((c) => c.id === 'processing')?.passed, false);
 

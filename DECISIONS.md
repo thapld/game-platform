@@ -52,3 +52,6 @@ Nhật ký quyết định đã chốt. Mỗi dòng gồm ngày, quyết định
   - Portal tự build SDK vào `public/sdk/v1.js` (`apps/web/scripts/sync-sdk.mjs`) và dừng ngay khi khởi động nếu cấu hình production sai (`apps/web/instrumentation-node.ts`).
   - Rewrite `/api` của Next được phép nhận body tới `MAX_BUILD_MB + 1` MB (mặc định Next cắt ở 10MB).
   - Cấu hình S3 dùng chung một hàm `storageConfig` cho api, worker và game-edge.
+
+## 2026-12-04: v1.1 định tuyến production
+- D30. **Caddy chuyển trực tiếp `/api/*` sang Fastify** trên host `play.demover.site`, thay phần Next rewrite của D26 ở production. Giữ nguyên đường dẫn và origin công khai. T6 kiểm tra upload multipart qua Caddy trong `pnpm prod:smoke`. Next giữ rewrite cho môi trường local.

@@ -8,7 +8,8 @@ const origin = 'http://localhost:3000';
 const clientId = 'local-oauth-fixture';
 afterEach(() => vi.unstubAllGlobals());
 
-test.each(['google', 'discord'] as const)('%s callback signs a verified account in with upstream services mocked', async (provider) => {
+test('Google callback registers a verified account with upstream services mocked', async () => {
+  const provider = 'google';
   const email = `oauth-${crypto.randomUUID()}@example.test`;
   const fixtureId = String(Math.floor(Math.random() * 1e12));
   const authorized = { clientId, clientSecret: crypto.randomUUID() };
@@ -28,16 +29,12 @@ test.each(['google', 'discord'] as const)('%s callback signs a verified account 
       return Response.json({ access_token: 'mock-google-access', token_type: 'Bearer', id_token: idToken, expires_in: 300 });
     }
     if (endpoint === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({ keys: [jwk] });
-    if (endpoint === 'https://discord.com/api/oauth2/token') return Response.json({ access_token: 'mock-discord-access', token_type: 'Bearer', expires_in: 300 });
-    if (endpoint === 'https://discord.com/api/users/@me') {
-      return Response.json({ id: fixtureId, username: 'OAuth player', global_name: null, email, verified: true, avatar: null, discriminator: '0' });
-    }
     throw new Error(`Unexpected OAuth fixture request to ${url.origin}`);
   });
   try {
     const started = await app.inject({
       method: 'POST', url: '/api/auth/sign-in/social', headers: { origin },
-      payload: { provider, callbackURL: '/account', disableRedirect: true },
+      payload: { provider, callbackURL: '/account', disableRedirect: true, requestSignUp: true, additionalData: { ageConfirmed: true } },
     });
     expect(started.statusCode, started.body).toBe(200);
     const authorize = new URL(started.json().url);
@@ -57,9 +54,25 @@ test.each(['google', 'discord'] as const)('%s callback signs a verified account 
     expect(sessionCookie).toContain('session_token');
     expect((await app.inject({ url: '/api/player-auth/session', headers: { cookie: sessionCookie } })).json())
       .toMatchObject({ user: { email, role: 'player' } });
-    expect(calls).toContain(provider === 'google' ? 'https://oauth2.googleapis.com/token' : 'https://discord.com/api/users/@me');
+    expect(calls).toContain('https://oauth2.googleapis.com/token');
   } finally {
     await app.db.delete(users).where(eq(users.email, email));
+    await app.close();
+  }
+});
+
+test('Discord is unavailable even when credentials are supplied', async () => {
+  const credentials = { clientId, clientSecret: crypto.randomUUID() };
+  const app = buildApp({ auth: { portalOrigin: origin, socialProviders: { google: credentials, discord: credentials } } });
+  try {
+    const providers = await app.inject('/api/player-auth/providers');
+    expect(providers.json()).toEqual({ google: true });
+    const signIn = await app.inject({
+      method: 'POST', url: '/api/auth/sign-in/social', headers: { origin },
+      payload: { provider: 'discord', callbackURL: '/account', disableRedirect: true },
+    });
+    expect(signIn.statusCode).toBe(404);
+  } finally {
     await app.close();
   }
 });

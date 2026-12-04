@@ -7,6 +7,7 @@ test('a player verifies their email, signs in from a game, and receives its toke
   await page.getByLabel('Display name').fill('Test Player');
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('checkbox', { name: 'I am at least 13 years old' }).check();
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('status')).toContainText('Check your email');
 
@@ -99,4 +100,14 @@ test('login and register forms never leak credentials into the URL when submitte
   } finally {
     await context.close();
   }
+});
+
+test('registration links to localized terms, privacy and cookie information', async ({ page }) => {
+  await page.goto('/vi/register');
+  await page.getByRole('link', { name: 'Điều khoản' }).click();
+  await expect(page.getByRole('heading', { name: 'Điều khoản sử dụng' })).toBeVisible();
+  await page.getByRole('link', { name: 'Quyền riêng tư' }).click();
+  await expect(page.getByRole('heading', { name: 'Quyền riêng tư' })).toBeVisible();
+  await page.getByRole('link', { name: 'Cookie' }).click();
+  await expect(page.getByRole('heading', { name: 'Cookie' })).toBeVisible();
 });

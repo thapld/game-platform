@@ -181,3 +181,28 @@ test('concurrent approval and changes requested commit only one transition', asy
   expect(manifestPublished).toBe(approval.statusCode === 200);
   expect(build?.status).toBe(approval.statusCode === 200 ? 'approved' : 'changes_requested');
 });
+
+test('only admins can delist, roll back and relist a published game', async () => {
+  const gameId = `${id}-lifecycle`;
+  await db.insert(games).values({
+    id: gameId, slug: gameId, title, description: title, categoryId: id,
+    studioId: id, coverUrl: '', status: 'published', liveBuildId: `${gameId}-current`,
+  });
+  await db.insert(builds).values([
+    { id: `${gameId}-older`, gameId, size: 1, status: 'approved', version: '1.0', publishedAt: new Date('2026-01-01') },
+    { id: `${gameId}-current`, gameId, size: 1, status: 'approved', version: '2.0', publishedAt: new Date('2026-01-02') },
+  ]);
+  const change = (role: string, action: string, currentBuildId?: string) => app.inject({
+    method: 'POST', url: `/api/qa/admin/games/${gameId}/lifecycle`,
+    headers: { origin, 'x-test-role': role }, payload: { action, ...(currentBuildId && { currentBuildId }) },
+  });
+  try {
+    expect((await change('qa', 'delist')).statusCode).toBe(403);
+    expect((await change('admin', 'delist')).json()).toMatchObject({ status: 'archived', liveBuildId: `${gameId}-current` });
+    expect((await change('admin', 'rollback', `${gameId}-current`)).json()).toMatchObject({ status: 'archived', liveBuildId: `${gameId}-older` });
+    expect((await change('admin', 'rollback', `${gameId}-current`)).statusCode).toBe(409);
+    expect((await change('admin', 'relist')).json()).toMatchObject({ status: 'published', liveBuildId: `${gameId}-older` });
+  } finally {
+    await db.delete(games).where(eq(games.id, gameId));
+  }
+});

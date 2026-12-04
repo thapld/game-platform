@@ -2,7 +2,7 @@
 
 import {
   createAdController, createBannerController, createHostBridge, createPortalAchievements, createPortalAuth,
-  createPortalData, createPortalLeaderboard, houseAdProvider, mockAdProvider, type Overlay, type Placement,
+  createPortalData, createPortalLeaderboard, mockAdProvider, portalHouseAdProvider, type HouseCreative, type Placement,
 } from '@gp/host-bridge';
 import { ArrowLeft, Maximize, Play, SkipForward, Star, Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -17,6 +17,7 @@ interface AdSession {
   placement: Placement;
   finish: (completed: boolean) => void;
   startedAt: number;
+  creative?: HouseCreative;
 }
 
 export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCount, rating, adMode, google, sample }: {
@@ -156,7 +157,7 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
     await sessionPromise;
     if (!mountedRef.current) return;
 
-    const overlay: Overlay = (placement, signal) => new Promise((resolve) => {
+    const overlay = (placement: Placement, signal: AbortSignal, creative?: HouseCreative) => new Promise<boolean>((resolve) => {
       function finish(completed: boolean) {
         clearTimeout(timer);
         signal.removeEventListener('abort', abort);
@@ -166,13 +167,14 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
       function abort() { finish(false); }
       const timer = setTimeout(() => finish(true), 5_000);
       signal.addEventListener('abort', abort, { once: true });
-      setAd({ placement, finish, startedAt: performance.now() });
+      setAd({ placement, finish, startedAt: performance.now(), creative });
     });
+    const houseAds = portalHouseAdProvider(overlay);
     const ads = createAdController({
       provider: google ? googleAdProvider((show) => setReward(() => show), () => setReward(null))
         : adMode === 'mock' ? mockAdProvider(overlay)
-        : adMode === 'house' ? houseAdProvider(overlay) : { show: async () => 'adsDisabled' },
-      fallback: google ? houseAdProvider(overlay) : undefined,
+        : adMode === 'house' ? houseAds : { show: async () => 'adsDisabled' },
+      fallback: google ? houseAds : undefined,
       onImpression: () => { void trackEvent('adImpression'); },
     });
     controller.current = ads;
@@ -295,11 +297,17 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
                   <button type="button" aria-label={copy.muteAd} aria-pressed={muted} onClick={toggleMute} className="grid size-8 place-items-center rounded-md bg-dark-surface-container lg:size-9">{muted ? <VolumeX size={17} aria-hidden /> : <Volume2 size={17} aria-hidden />}</button>
                 </div>
                 <div className="mx-auto flex w-full max-w-[464px] flex-col items-center gap-2 rounded-lg bg-dark-surface-container p-4 text-center shadow-lg lg:flex-row lg:gap-5 lg:p-6 lg:text-left">
-                  <img src="/catalog-art/d04d2a8ab61e.jpg" alt="" className="aspect-video w-full rounded-md object-cover lg:w-36 lg:shrink-0" />
+                  <img src={ad.creative?.imageUrl ?? "/catalog-art/d04d2a8ab61e.jpg"} alt="" className="aspect-video w-full rounded-md object-cover lg:w-36 lg:shrink-0" />
                   <div className="space-y-2">
                     <span className="hidden text-label-sm text-dark-primary lg:block">{copy.adOffer}</span>
-                    <h2 className="font-headline text-headline-md">{copy.adTitle}</h2>
-                    <p className="text-body-sm text-dark-on-surface-variant">{copy.adDescription}</p>
+                    {ad.creative ? (
+                      <Link href={`/game/${ad.creative.slug}`} className="font-headline text-headline-md underline">
+                        {ad.creative.title[locale]}
+                      </Link>
+                    ) : <>
+                      <h2 className="font-headline text-headline-md">{copy.adTitle}</h2>
+                      <p className="text-body-sm text-dark-on-surface-variant">{copy.adDescription}</p>
+                    </>}
                   </div>
                 </div>
                 <div className="flex flex-col gap-2 lg:gap-3">

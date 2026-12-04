@@ -39,6 +39,16 @@ export default async function AdminPage({ params }: { params: Promise<{ locale: 
         </div>
         <Suspense><ShellControls /></Suspense>
       </header>
+      {queue?.ok && applications?.ok && (
+        <nav className="mx-auto flex max-w-[1360px] flex-wrap gap-4 px-gutter-md pt-4 text-label-md underline sm:px-gutter-lg"
+          aria-label={vi ? 'Quản trị danh mục' : 'Catalog administration'}>
+          <Link href="/admin/reports">{vi ? 'Báo cáo lỗi' : 'Game reports'}</Link>
+          {isAdmin && <>
+            <Link href="/admin/featured">{vi ? 'Trò chơi nổi bật' : 'Featured games'}</Link>
+            <Link href="/admin/house-ads">{vi ? 'Quảng cáo nội bộ' : 'House ads'}</Link>
+          </>}
+        </nav>
+      )}
       {queue?.ok && applications?.ok ? (
         <ReviewDesk locale={locale} isAdmin={isAdmin}
           initialBuilds={((await queue.json()) as { builds: QueueBuild[] }).builds}

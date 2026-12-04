@@ -38,7 +38,7 @@ test('verified email sessions receive game-scoped tokens and password reset revo
     coverUrl: '', status: 'published', liveBuildId: 'demo',
   });
 
-  const signUp = await post('/api/auth/sign-up/email', { ...body, role: 'admin', callbackURL: '/login' });
+  const signUp = await post('/api/auth/sign-up/email', { ...body, ageConfirmed: true, role: 'admin', callbackURL: '/login' });
   expect(signUp.statusCode, signUp.body).toBe(200);
   expect((await post('/api/auth/sign-in/email', { email, password })).statusCode).toBe(403);
   const verification = new URL(letters.get(`verify:${email}`)!);
@@ -77,5 +77,26 @@ test('verified email sessions receive game-scoped tokens and password reset revo
   const newPassword = `changed-${crypto.randomUUID()}`;
   expect((await post('/api/auth/reset-password', { token: resetToken, newPassword })).statusCode).toBe(200);
   expect((await post('/api/player-auth/game-token', { gameId }, cookie)).statusCode).toBe(401);
-  expect((await post('/api/auth/sign-in/email', { email, password: newPassword })).statusCode).toBe(200);
+  const signedIn = await post('/api/auth/sign-in/email', { email, password: newPassword });
+  expect(signedIn.statusCode).toBe(200);
+  const currentCookie = signedIn.cookies.map(({ name, value }) => `${name}=${value}`).join('; ');
+  const exported = await app.inject({ url: '/api/player-auth/export', headers: { cookie: currentCookie } });
+  expect(exported.statusCode).toBe(200);
+  expect(exported.headers['content-disposition']).toContain('attachment');
+  expect(exported.json()).toMatchObject({ profile: { email }, consents: [{ kind: 'age-13' }] });
+  expect(exported.body).not.toContain('password');
+  expect(exported.body).not.toContain('accessToken');
+  expect((await post('/api/player-auth/delete', { confirm: true }, currentCookie)).statusCode).toBe(204);
+  expect((await app.inject({ url: '/api/player-auth/session', headers: { cookie: currentCookie } })).json()).toEqual({ user: null });
+  expect((await app.inject({
+    method: 'POST', url: '/api/auth/sign-in/email', headers: { origin },
+    remoteAddress: '192.0.2.10', payload: { email, password: newPassword },
+  })).statusCode).toBe(403);
+  expect(await app.db.select({ id: users.id }).from(users).where(eq(users.email, email))).toHaveLength(1);
+});
+
+test('email registration requires explicit age confirmation', async () => {
+  const response = await post('/api/auth/sign-up/email', { ...body, ageConfirmed: false });
+  expect(response.statusCode).toBe(400);
+  expect(response.json()).toMatchObject({ code: 'AGE_CONFIRMATION_REQUIRED' });
 });

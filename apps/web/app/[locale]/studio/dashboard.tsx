@@ -4,6 +4,7 @@ import { Box, Upload } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from '../../../i18n/navigation';
 import { ShellControls } from '../shell-controls';
+import { BuildPreview } from './build-preview';
 import { AnalyticsPanel } from './analytics-panel';
 import { MetadataForm } from './metadata-form';
 import {
@@ -18,6 +19,7 @@ function statusText(status: Build['status'], t: Translate, live: boolean) {
     case 'pending_upload': return t('Awaiting upload', 'Chờ tải lên');
     case 'uploaded': return t('Queued', 'Trong hàng đợi');
     case 'checking': return t('Checking', 'Đang kiểm tra');
+    case 'ready_for_review': return t('Ready for preview', 'Sẵn sàng chơi thử');
     case 'in_review': return t('In QA', 'Đang duyệt');
     case 'changes_requested': return t('Changes requested', 'Cần chỉnh sửa');
     case 'approved': return live ? t('Published', 'Đã phát hành') : t('Approved', 'Đã duyệt');
@@ -105,6 +107,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
   useEffect(() => {
     void reload().catch(setError);
   }, [reload]);
+  const [previewId, setPreviewId] = useState<string>();
   const waiting = data?.studios.some(({ status }) => status === 'pending')
     || data?.builds.some(({ status }) => pending.has(status) || status === 'in_review');
   useEffect(() => {
@@ -135,9 +138,11 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
 
   function createStudio(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = String(new FormData(event.currentTarget).get('name'));
+    const input = new FormData(event.currentTarget);
+    const name = String(input.get('name'));
+    const agreementVersion = input.get('agreementVersion');
     void action(async () => {
-      const { studio } = await studioRequest<{ studio: Studio }>('', 'POST', { name });
+      const { studio } = await studioRequest<{ studio: Studio }>('', 'POST', { name, agreementVersion });
       setStudioId(studio.id);
       setCreatingStudio(false);
       await reload();
@@ -163,15 +168,12 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
     });
   }
 
-  async function buildSubmitted() {
-    await reload();
-    setUpload(undefined);
-    setNotice(t('Build submitted.', 'Đã gửi bản dựng.'));
-  }
-
   async function submitBuild(id: string) {
-    await studioRequest(`/builds/${id}/submit`, 'POST');
-    await buildSubmitted();
+    const { build } = await studioRequest<{ build: Build }>(`/builds/${id}/submit`, 'POST');
+    setPreviewId(undefined);
+    await reload();
+    setNotice(build.status === 'in_review' ? t('Build sent for review.', 'Đã gửi bản dựng để duyệt.')
+      : t('Build queued for checks.', 'Đã đưa bản dựng vào hàng đợi kiểm tra.'));
   }
 
   function uploadBuild(gameId: string, version: string, file: File) {
@@ -193,7 +195,9 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
       } finally {
         setProgress(undefined);
       }
-      await buildSubmitted();
+      await reload();
+      setUpload(undefined);
+      setNotice(t('Build uploaded.', 'Đã tải bản dựng lên.'));
     });
   }
 
@@ -247,6 +251,11 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
         <p className={muted}>{t('Once approved, you can add games and submit builds for review.', 'Sau khi được duyệt, bạn có thể thêm trò chơi và gửi bản dựng để kiểm duyệt.')}</p>
         <label className="grid gap-1 text-label-md">{t('Studio name', 'Tên studio')}
           <input data-testid="studio-name" name="name" className={field} maxLength={100} required />
+        </label>
+        <p><Link href="/studio-agreement" target="_blank" className="underline">{t('Publishing agreement', 'Thỏa thuận phát hành')}</Link></p>
+        <label className="flex items-center gap-2 text-label-md">
+          <input type="checkbox" name="agreementVersion" value={data.agreementVersion} required />
+          {t('I accept the publishing agreement', 'Tôi đồng ý với thỏa thuận phát hành')}
         </label>
         <div className="flex flex-wrap gap-2">
           <button data-testid="create-studio" className={primary} disabled={busy}>{t('Create studio', 'Tạo studio')}</button>
@@ -308,12 +317,21 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
                   <span className="break-words font-headline text-title-md">{game.title[locale]}</span>
                   <span className="order-last break-words font-mono text-mono-sm md:order-none">{build.version}<span className="md:hidden"> · {number.format(game.playerCount)}</span></span>
                   <span className="hidden font-mono text-mono-sm md:block">{number.format(game.playerCount)}</span>
-                  <BuildStatus build={build} game={game} t={t} busy={busy} onRetry={() => void action(() => submitBuild(build.id))} />
+                  <div className="grid gap-2">
+                    <BuildStatus build={build} game={game} t={t} busy={busy} onRetry={() => void action(() => submitBuild(build.id))} />
+                    {build.status === 'ready_for_review' && <>
+                      <button type="button" className={secondary} onClick={() => setPreviewId(build.id)}>{t('Play preview', 'Chơi thử')}</button>
+                      <button type="button" className={primary} disabled={busy || !build.studioTestedAt} onClick={() => void action(() => submitBuild(build.id))}>
+                        {t('Send for review', 'Gửi duyệt')}
+                      </button>
+                    </>}
+                  </div>
                 </li>;
               })}
             </ul>
           </>}
         </section>
+        {previewId && <BuildPreview key={previewId} buildId={previewId} t={t} locale={locale} close={() => setPreviewId(undefined)} onTested={reload} />}
         <section id="games" className={`${panel} grid scroll-mt-20 gap-3`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-headline text-title-md md:text-headline-md">{t('My Games', 'Trò chơi')}</h2>
@@ -323,6 +341,22 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
           {myGames.map((game) => <div key={game.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3 dark:bg-dark-surface-container-low">
             <strong className="min-w-0 break-words">{game.title[locale]}</strong>
             <div className="flex flex-wrap gap-2">
+              <label className={secondary}>
+                <span>{t('Upload cover', 'Tải ảnh bìa')}</span>
+                <input type="file" className="max-w-40 text-label-sm" accept="image/jpeg,image/png,image/webp" disabled={busy}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (!file) return;
+                    void action(async () => {
+                      const form = new FormData();
+                      form.append('file', file);
+                      await studioUpload(`/games/${encodeURIComponent(game.id)}/cover`, form, () => undefined);
+                      setNotice(t('Cover uploaded.', 'Đã tải ảnh bìa.'));
+                      await reload();
+                    });
+                  }} />
+              </label>
               <button type="button" className={secondary} disabled={busy} onClick={() => editGame(game.id)}>{t('Edit game', 'Sửa trò chơi')}</button>
               <button type="button" className={secondary} disabled={busy} onClick={() => openUpload(game)}>{t('New build', 'Bản dựng mới')}</button>
             </div>

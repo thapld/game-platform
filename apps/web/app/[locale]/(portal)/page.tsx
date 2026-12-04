@@ -28,11 +28,14 @@ export default async function HomePage({ params }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
   const copy = catalogCopy(locale);
-  const { games, categories, total } = await listGames();
-  const spotlight = games.filter((game) => game.featuredRank !== null)
-    .sort((left, right) => left.featuredRank! - right.featuredRank!);
+  const [{ games, categories, total }, { games: spotlight }, { games: ranked }] = await Promise.all([
+    listGames(),
+    listGames(new URLSearchParams({ featured: 'true', limit: '3' })),
+    listGames(new URLSearchParams({ sort: 'trending', limit: '9' })),
+  ]);
   const hero = spotlight[0] ?? games[0];
-  const trending = games.filter((game) => game.id !== hero?.id).slice(0, 8);
+  const hasTrendData = ranked.some(({ trendingScore }) => trendingScore > 0);
+  const trending = ranked.filter((game) => game.id !== hero?.id).slice(0, 8);
   const category = (id: string) => categories.find((item) => item.id === id);
   const chip = 'shrink-0 rounded-full bg-light-surface-container-lowest px-4 py-1.5 text-label-md shadow-sm dark:bg-dark-surface-container';
 
@@ -76,10 +79,10 @@ export default async function HomePage({ params }: Props) {
         <section id="trending" className="scroll-mt-20 space-y-3 lg:space-y-4">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="font-headline text-headline-md lg:text-headline-lg">{copy.trendingTitle}</h2>
-            <span className="text-label-md"><span className="lg:hidden">{trending.filter((item) => !mobileRanks[item.slug]?.includes('hidden')).length} game</span><span className="hidden lg:inline">{trending.length} {locale === 'vi' ? 'trò chơi' : 'games'}</span></span>
+            <span className="text-label-md"><span className="lg:hidden">{trending.filter((item) => hasTrendData || !mobileRanks[item.slug]?.includes('hidden')).length} game</span><span className="hidden lg:inline">{trending.length} {locale === 'vi' ? 'trò chơi' : 'games'}</span></span>
           </div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-            {trending.map((game) => <GameCard key={game.id} game={game} category={category(game.categoryId)} locale={locale} className={mobileRanks[game.slug]} />)}
+            {trending.map((game) => <GameCard key={game.id} game={game} category={category(game.categoryId)} locale={locale} className={hasTrendData ? undefined : mobileRanks[game.slug]} />)}
           </div>
         </section>
       </>}

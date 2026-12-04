@@ -4,7 +4,7 @@ import { games, type LocalizedText } from './catalog.js';
 
 const timestampNow = (name: string) => timestamp(name, { withTimezone: true }).notNull().defaultNow();
 export const studioStatus = pgEnum('studio_status', ['pending', 'approved', 'rejected']);
-export const buildStatus = pgEnum('build_status', ['pending_upload', 'uploaded', 'checking', 'in_review', 'changes_requested', 'approved', 'rejected']);
+export const buildStatus = pgEnum('build_status', ['pending_upload', 'uploaded', 'checking', 'ready_for_review', 'in_review', 'changes_requested', 'approved', 'rejected']);
 
 export type BuildCheck = { id: string; passed: boolean; detail?: string };
 export type RuntimeCheck = 'init' | 'loadingStop' | 'gameplayStart';
@@ -24,6 +24,13 @@ export const studioMembers = pgTable('studio_members', {
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
 }, (table) => [primaryKey({ columns: [table.studioId, table.userId] }), index('studio_members_user_idx').on(table.userId)]);
 
+export const studioAgreements = pgTable('studio_agreements', {
+  studioId: text('studio_id').notNull().references(() => studios.id, { onDelete: 'cascade' }),
+  version: text().notNull(),
+  acceptedBy: text('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+  acceptedAt: timestampNow('accepted_at'),
+}, (table) => [primaryKey({ columns: [table.studioId, table.version] })]);
+
 export const builds = pgTable('builds', {
   id: text().primaryKey(),
   gameId: text('game_id').notNull().references(() => games.id, { onDelete: 'cascade' }),
@@ -32,6 +39,8 @@ export const builds = pgTable('builds', {
   status: buildStatus().notNull().default('pending_upload'),
   checks: jsonb().$type<BuildCheck[]>().notNull().default([]),
   runtimeChecks: jsonb('runtime_checks').$type<RuntimeCheck[]>().notNull().default([]),
+  studioTestedAt: timestamp('studio_tested_at', { withTimezone: true }),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
   reviewNotes: text('review_notes'),
   createdAt: timestampNow('created_at'),
   updatedAt: timestampNow('updated_at'),

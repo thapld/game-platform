@@ -1,8 +1,12 @@
+import { STUDIO_AGREEMENT_VERSION } from '@gp/db/studio-agreement';
 import { z } from 'zod';
 
 export const slug = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 export const entityId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
-export const studioInput = z.strictObject({ name: z.string().trim().min(1).max(100) });
+export const studioInput = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  agreementVersion: z.literal(STUDIO_AGREEMENT_VERSION),
+});
 const localized = (max: number) => z.strictObject({
   en: z.string().trim().min(1).max(max),
   vi: z.string().trim().min(1).max(max),
