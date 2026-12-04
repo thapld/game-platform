@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { portalOrigin } from '../game-edge-env.js';
+import { connectDatabase } from '@gp/db';
+import { ensureEventsPartition, events } from '@gp/db/events';
+import { catalogEnv, gameEdgeEnv, portalOrigin } from '../game-edge-env.js';
 import { loginFixture, sampleArchive, waveFixtures } from '../support/wave.js';
 
 async function post(request: APIRequestContext, path: string, data: Record<string, unknown>) {
@@ -173,5 +175,119 @@ test('signed-in player unlocks achievements, persists cloud save, submits leader
   } finally {
     await studioContext.close();
     await qaContext.close();
+  }
+});
+
+test('a studio uploads a build larger than 10 MB through the portal /api rewrite', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const fixture = waveFixtures();
+  const context = await browser.newContext({ baseURL: portalOrigin, extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.103' } });
+  try {
+    const { request } = await context.newPage();
+    await loginFixture(request, fixture.studio);
+    const { studios } = await (await request.get('/api/studio')).json() as { studios: Array<{ id: string; status: string }> };
+    const studioId = studios.find((s) => s.status === 'approved')?.id;
+    expect(studioId).toBeTruthy();
+    const slug = `wave-b-large-${crypto.randomUUID().slice(0, 8)}`;
+    const { game } = await post(request, `/api/studio/${studioId}/games`, {
+      slug,
+      title: { en: 'Large Build', vi: 'Bản build lớn' },
+      description: { en: 'Upload size verification game.', vi: 'Trò chơi kiểm tra dung lượng upload.' },
+      categoryId: 'action',
+      coverUrl: '',
+      controls: [],
+      backendOrigins: [],
+      achievements: [],
+      leaderboards: [],
+    });
+
+    // Next.js proxies rewritten requests with a 10 MB body clone by default; 12 MB must arrive whole.
+    const zip = await sampleArchive({ paddingBytes: 12 * 1024 * 1024 });
+    expect(zip.length).toBeGreaterThan(12 * 1024 * 1024);
+    const uploaded = await request.post(`/api/studio/games/${game.id}/builds`, {
+      headers: { origin: portalOrigin },
+      multipart: { version: '1.0.0', file: { name: 'build.zip', mimeType: 'application/zip', buffer: zip } },
+    });
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+    const { build } = await uploaded.json() as { build: { status: string; size: number } };
+    expect(build).toMatchObject({ status: 'uploaded', size: zip.length });
+  } finally {
+    await context.close();
+  }
+});
+
+test('a game asks a signed-in player to link their account through the portal modal', async ({ page }) => {
+  const fixture = waveFixtures();
+  const gameOrigin = gameEdgeEnv.GAME_ORIGIN_PATTERN.replace('{gameId}', 'sample');
+  const gameFrame = () => page.frames().find((frame) => frame.url().startsWith(gameOrigin));
+  const ask = () => gameFrame()!.evaluate(() =>
+    (window as unknown as { GPSDK: { user: { showAccountLinkPrompt: () => Promise<{ response: string }> } } })
+      .GPSDK.user.showAccountLinkPrompt());
+  const play = async () => {
+    await page.goto('/game/neon-drift-2099');
+    await page.getByRole('button', { name: 'Start playing' }).click();
+    await page.getByRole('dialog', { name: 'Advertisement' }).getByRole('button', { name: 'Continue to game' }).click();
+    await expect(page.frameLocator('iframe[title="Neon Drift 2099"]').getByRole('status', { name: 'SDK status' }))
+      .toHaveText('Connected to portal');
+    expect(gameFrame()).toBeDefined();
+  };
+  const prompt = page.getByRole('dialog', { name: 'Link your account?' });
+
+  // Guests are never prompted.
+  await play();
+  expect(await ask()).toEqual({ response: 'no' });
+  await expect(prompt).toBeHidden();
+
+  await loginFixture(page.request, fixture.profile);
+  await play();
+  const accepted = ask();
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole('button', { name: 'Link account' }).click();
+  expect(await accepted).toEqual({ response: 'yes' });
+  await expect(prompt).toBeHidden();
+
+  const declined = ask();
+  await expect(prompt).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await declined).toEqual({ response: 'no' });
+  await expect(prompt).toBeHidden();
+});
+
+test('the studio dashboard shows the average SDK launch time', async ({ browser }) => {
+  const fixture = waveFixtures();
+  const context = await browser.newContext({ baseURL: portalOrigin, extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.104' } });
+  const { db, close } = connectDatabase(catalogEnv.DATABASE_URL);
+  try {
+    const page = await context.newPage();
+    await loginFixture(page.request, fixture.studio);
+    const { studios } = await (await page.request.get('/api/studio')).json() as { studios: Array<{ id: string; status: string }> };
+    const studioId = studios.find((s) => s.status === 'approved')?.id;
+    expect(studioId).toBeTruthy();
+    const { game } = await post(page.request, `/api/studio/${studioId}/games`, {
+      slug: `wave-b-launch-${crypto.randomUUID().slice(0, 8)}`,
+      title: { en: 'Launch Timing', vi: 'Thời gian khởi chạy' },
+      description: { en: 'Launch time verification game.', vi: 'Trò chơi kiểm tra thời gian khởi chạy.' },
+      categoryId: 'action', coverUrl: '', controls: [], backendOrigins: [], achievements: [], leaderboards: [],
+    });
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    await ensureEventsPartition(db, today);
+    await db.insert(events).values([800, 1_600].map((ms) => ({
+      id: crypto.randomUUID(), gameId: game.id as string, eventType: 'launch' as const, metadata: { ms }, eventDate: today, occurredAt: now,
+    })));
+
+    const analytics = page.waitForResponse((res) => /\/api\/studio\/[^/]+\/analytics/.test(res.url()) && res.ok());
+    await page.goto('/studio');
+    const { summary } = await (await analytics).json() as { summary: { launches: number; averageLaunchMs: number | null } };
+    expect(summary.launches).toBeGreaterThanOrEqual(2);
+    expect(summary.averageLaunchMs).not.toBeNull();
+    const ms = summary.averageLaunchMs!;
+    const expected = ms < 1_000
+      ? new Intl.NumberFormat('en', { style: 'unit', unit: 'millisecond', maximumFractionDigits: 0 }).format(ms)
+      : new Intl.NumberFormat('en', { style: 'unit', unit: 'second', maximumFractionDigits: 1 }).format(ms / 1_000);
+    await expect(page.getByTestId('average-launch-time')).toHaveText(expected);
+  } finally {
+    await close();
+    await context.close();
   }
 });
