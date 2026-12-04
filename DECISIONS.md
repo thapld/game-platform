@@ -45,3 +45,10 @@ Nhật ký quyết định đã chốt. Mỗi dòng gồm ngày, quyết định
 - D26. **Một entrypoint Caddy** trên VPS dùng Origin Certificate. `play.demover.site` trỏ vào web (Next rewrite `/api/*` sang api), `*.demotevi.space` trỏ vào game-edge. Không publish cổng nào khác ra ngoài.
 - D27. **Hoãn backup** (thay D25, ghi nợ kỹ thuật): VPS hiện là môi trường dev nên chưa làm backup. Phải làm lại trước khi có người dùng hoặc studio thật.
 - D28. **VPS dùng chung với dự án khác** (`tami-*`, `saltline`): cổng 80/443/3000/8080/8090/8443 đã có chủ. Stack của ta (compose project `gp`, thư mục `/opt/gp`) **chỉ publish cổng 2443**. Cloudflare Origin Rule chuyển `play.demover.site` và `g-*.demotevi.space` về `:2443`; Caddy của ta từ chối mọi IP không thuộc dải Cloudflare. **Không đụng** container, network hay thư mục của dự án khác (`/opt/tami`, `/opt/saltline`). VPS chạy CentOS 7 (đã EOL), Docker 26.1, Compose 2.27, 5 CPU, 7.6GB RAM, còn trống 91GB.
+
+## 2026-12-04: v1.1 Wave 1 (tích hợp)
+- D29. **Chi tiết khi tích hợp Wave 1:**
+  - `ensureEventsPartition` khóa `users` rồi `games` trước khi tạo partition `events`, cùng thứ tự với lệnh xóa user/game, để tránh deadlock 40P01.
+  - Portal tự build SDK vào `public/sdk/v1.js` (`apps/web/scripts/sync-sdk.mjs`) và dừng ngay khi khởi động nếu cấu hình production sai (`apps/web/instrumentation-node.ts`).
+  - Rewrite `/api` của Next được phép nhận body tới `MAX_BUILD_MB + 1` MB (mặc định Next cắt ở 10MB).
+  - Cấu hình S3 dùng chung một hàm `storageConfig` cho api, worker và game-edge.

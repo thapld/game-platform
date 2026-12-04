@@ -71,6 +71,11 @@ web, api, worker, game-edge ─► postgres:16, redis:7, rustfs:1.0.7 (mạng n�
   - Web: các trang `apps/web/app/[locale]/(legal)/**` và `apps/web/app/[locale]/admin/{featured,house-ads}/**`.
 - **Migration mới** (chỉ T3, T4 tạo; tuần tự, không chạy song song): trạng thái `ready_for_review`; bảng `game_reports`, `house_ads`, `user_consents`, `studio_agreements`; cột `deleted_at`; ảnh bìa dạng nhiều kích thước.
 - **Không sửa:** `design/stitch/**`, `infra/certs/**`, `.env*` (trừ `.env.example`), migration đã có.
+- **Bổ sung khi làm Wave 1** (ngoài danh sách trên, đã review):
+  - T1: `packages/hosting/src/origin.ts` (một nguồn cho origin pattern), `apps/web/instrumentation{,-node}.ts` (dừng portal khi cấu hình production sai), `apps/web/scripts/sync-sdk.mjs` + `packages/sdk/build.mjs` (`SDK_OUTDIR`, phục vụ `/sdk/v1.js`), `apps/web/app/[locale]/(portal)/game/[slug]/ad-config.ts`, `eslint.config.js` và `.gitignore` (bỏ qua SDK sinh ra).
+  - T2: `packages/hosting/src/storage.ts` (cấu hình S3 dùng chung cho api, worker, game-edge).
+  - T5: `apps/web/app/[locale]/(portal)/game/[slug]/{player,account-link-prompt}.tsx`, `apps/web/app/[locale]/studio/analytics-panel.tsx`, `packages/db/src/schema/events.ts` (thêm loại event `error`, `launch`; chỉ là hằng TS, không phải enum DB).
+  - Sửa lỗi khi tích hợp: `packages/db/src/schema/events.ts` `ensureEventsPartition` khóa `users`, `games` trước khi tạo partition (deadlock 40P01 với lệnh xóa user/game); `apps/web/next.config.ts` `proxyClientMaxBodySize` theo `MAX_BUILD_MB` (rewrite của Next cắt body ở 10MB).
 
 ## 6. Risks (cao → thấp)
 1. **VPS dùng chung và hệ điều hành đã EOL** (D28). Cổng 80/443 thuộc Caddy của `saltline`; CentOS 7 kernel 3.10; firewalld đang bật. Giảm thiểu: chỉ publish 2443 và đi qua Origin Rule (đã tạo và kiểm tra là được phép trên gói Free); Caddy lọc IP Cloudflare; script bootstrap kiểm tra cổng 2443 có mở/được NAT bởi Docker; mọi lệnh thay đổi VPS phải xin phép (AGENTS.md); **không động vào stack khác**; ghi chú cân nhắc chuyển lên OS còn được hỗ trợ.
