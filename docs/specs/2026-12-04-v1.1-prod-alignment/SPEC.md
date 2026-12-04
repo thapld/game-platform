@@ -75,6 +75,8 @@ web, api, worker, game-edge ─► postgres:16, redis:7, rustfs:1.0.7 (mạng n�
   - T1: `packages/hosting/src/origin.ts` (một nguồn cho origin pattern), `apps/web/instrumentation{,-node}.ts` (dừng portal khi cấu hình production sai), `apps/web/scripts/sync-sdk.mjs` + `packages/sdk/build.mjs` (`SDK_OUTDIR`, phục vụ `/sdk/v1.js`), `apps/web/app/[locale]/(portal)/game/[slug]/ad-config.ts`, `eslint.config.js` và `.gitignore` (bỏ qua SDK sinh ra).
   - T2: `packages/hosting/src/storage.ts` (cấu hình S3 dùng chung cho api, worker, game-edge).
   - T5: `apps/web/app/[locale]/(portal)/game/[slug]/{player,account-link-prompt}.tsx`, `apps/web/app/[locale]/studio/analytics-panel.tsx`, `packages/db/src/schema/events.ts` (thêm loại event `error`, `launch`; chỉ là hằng TS, không phải enum DB).
+  - Phụ trợ: `apps/web/app/[locale]/(portal)/copy.ts` (chữ en/vi của hộp thoại liên kết tài khoản), `apps/web/package.json` (vitest, script `sync-sdk`), `apps/api/package.json` (`@aws-sdk/lib-storage`, `@fastify/multipart`), `packages/sample-game/README.md` và `plugins/unity/README.md` (URL `g-sample`, RustFS).
+  - Đi kèm các mục trên: `apps/api/src/events/**` (T5: ingest `error`/`launch`, analytics), `packages/hosting/src/index.ts` (export), `apps/web/app/[locale]/studio/{dashboard.tsx,model.ts}` (T2: tiến độ upload), test của từng package (`apps/*/test/**`, `packages/*/test/**`), `pnpm-lock.yaml` (chỉ qua `pnpm install`).
   - Sửa lỗi khi tích hợp: `packages/db/src/schema/events.ts` `ensureEventsPartition` khóa `users`, `games` trước khi tạo partition (deadlock 40P01 với lệnh xóa user/game); `apps/web/next.config.ts` `proxyClientMaxBodySize` theo `MAX_BUILD_MB` (rewrite của Next cắt body ở 10MB).
 
 ## 6. Risks (cao → thấp)

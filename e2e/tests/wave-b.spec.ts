@@ -251,6 +251,12 @@ test('a game asks a signed-in player to link their account through the portal mo
   await page.keyboard.press('Escape');
   expect(await declined).toEqual({ response: 'no' });
   await expect(prompt).toBeHidden();
+
+  const later = ask();
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole('button', { name: 'Not now' }).click();
+  expect(await later).toEqual({ response: 'no' });
+  await expect(prompt).toBeHidden();
 });
 
 test('the studio dashboard shows the average SDK launch time', async ({ browser }) => {
