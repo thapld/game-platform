@@ -6,7 +6,7 @@ import {
 } from '@gp/db/events';
 import { playSessions } from '@gp/db/player';
 import { studioMembers, studios } from '@gp/db/studio';
-import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { hasRole } from '../auth/routes.js';
@@ -38,6 +38,10 @@ function rate(succeeded: number, started: number): number | null {
   return started > 0 ? Number((succeeded / started).toFixed(4)) : null;
 }
 
+function averageMs(totalMs: number, launches: number): number | null {
+  return launches > 0 ? Math.round(totalMs / launches) : null;
+}
+
 function shiftUtcDays(dateStr: string, deltaDays: number): string {
   const date = new Date(`${dateStr}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + deltaDays);
@@ -49,6 +53,7 @@ const REF_COOKIE_NAME = 'gp_ref';
 const REF_MAX_AGE_SECONDS = 86_400;
 const EVENT_LIMIT_PER_MIN = 120;
 const AD_IMPRESSION_LIMIT_PER_MIN = 10;
+const ERROR_EVENT_LIMIT_PER_MIN = 10;
 const IP_LIMIT_MULTIPLIER = 10;
 
 function readCookie(header: string | undefined, name: string): string | null {
@@ -87,6 +92,8 @@ export type EventsRoutesOptions = {
   rateLimitPrefix?: string;
   maxAdImpressionsPerMinute?: number;
   maxAdImpressionsPerIpPerMinute?: number;
+  maxErrorEventsPerMinute?: number;
+  maxErrorEventsPerIpPerMinute?: number;
 };
 
 export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOptions = {}) {
@@ -98,6 +105,8 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
   const adLimit = options.maxAdImpressionsPerMinute ?? AD_IMPRESSION_LIMIT_PER_MIN;
   const ipAdLimit = options.maxAdImpressionsPerIpPerMinute ?? adLimit * IP_LIMIT_MULTIPLIER;
   const ipEventLimit = EVENT_LIMIT_PER_MIN * IP_LIMIT_MULTIPLIER;
+  const errorLimit = options.maxErrorEventsPerMinute ?? ERROR_EVENT_LIMIT_PER_MIN;
+  const ipErrorLimit = options.maxErrorEventsPerIpPerMinute ?? errorLimit * IP_LIMIT_MULTIPLIER;
   app.addHook('onClose', async () => {
     await queue?.close();
     await limiter.close();
@@ -151,6 +160,11 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
       if (!withinIpAds) throw new EventsError(429, 'Ad impression rate limit exceeded');
     }
 
+    const totalErrors = items.filter((item) => item.eventType === 'error').length;
+    if (totalErrors > 0 && !(await limiter.consume(`${ipKey}:error`, totalErrors, ipErrorLimit))) {
+      throw new EventsError(429, 'Error event rate limit exceeded');
+    }
+
     const user = app.portalUser ? await app.portalUser(request.headers).catch(() => null) : null;
 
     const distinctSessionIds = [...new Set(items.map((item) => item.sessionId).filter((id): id is string => Boolean(id)))];
@@ -175,12 +189,13 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
       }
     }
 
-    const scopeCounts = new Map<string, { total: number; ads: number }>();
+    const scopeCounts = new Map<string, { total: number; ads: number; errors: number }>();
     for (const item of items) {
       const scope = item.sessionId ? `sess:${item.sessionId}` : `anon:${request.ip}`;
-      const bucket = scopeCounts.get(scope) ?? { total: 0, ads: 0 };
+      const bucket = scopeCounts.get(scope) ?? { total: 0, ads: 0, errors: 0 };
       bucket.total += 1;
       if (item.eventType === 'adImpression') bucket.ads += 1;
+      if (item.eventType === 'error') bucket.errors += 1;
       scopeCounts.set(scope, bucket);
     }
     for (const [scope, counts] of scopeCounts) {
@@ -190,6 +205,9 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
       }
       if (counts.ads > 0 && !(await limiter.consume(`${scopeKey}:ad`, counts.ads, adLimit))) {
         throw new EventsError(429, 'Ad impression rate limit exceeded');
+      }
+      if (counts.errors > 0 && !(await limiter.consume(`${scopeKey}:error`, counts.errors, errorLimit))) {
+        throw new EventsError(429, 'Error event rate limit exceeded');
       }
     }
 
@@ -310,6 +328,25 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
           ))
       : [];
 
+    const launchRows = gameIds.length
+      ? await app.db
+          .select({
+            gameId: events.gameId,
+            eventDate: events.eventDate,
+            launches: sql<number>`count(*)::int`,
+            totalMs: sql<number>`coalesce(sum((${events.metadata}->>'ms')::numeric), 0)::float8`,
+          })
+          .from(events)
+          .where(and(
+            inArray(events.gameId, gameIds),
+            eq(events.eventType, 'launch'),
+            gte(events.eventDate, from),
+            lte(events.eventDate, to),
+            sql`jsonb_typeof(${events.metadata}->'ms') = 'number'`,
+          ))
+          .groupBy(events.gameId, events.eventDate)
+      : [];
+
     type DailyBucket = {
       date: string;
       plays: number;
@@ -322,6 +359,8 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
       adImpressionsStudio: number;
       portalRevenueCents: number;
       studioRevenueCents: number;
+      launches: number;
+      launchMsTotal: number;
     };
 
     const dailyMap = new Map<string, DailyBucket>();
@@ -340,6 +379,8 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
           adImpressionsStudio: 0,
           portalRevenueCents: 0,
           studioRevenueCents: 0,
+          launches: 0,
+          launchMsTotal: 0,
         };
         dailyMap.set(date, bucket);
       }
@@ -359,6 +400,8 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
       adImpressionsStudio: 0,
       portalRevenueCents: 0,
       studioRevenueCents: 0,
+      launches: 0,
+      launchMsTotal: 0,
     }]));
 
     for (const row of statsRows) {
@@ -380,6 +423,17 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
         gameEntry.loadsSucceeded += row.loadsSucceeded;
         gameEntry.adImpressionsPortal += row.adImpressionsPortal;
         gameEntry.adImpressionsStudio += row.adImpressionsStudio;
+      }
+    }
+
+    for (const row of launchRows) {
+      const day = ensureDaily(row.eventDate);
+      day.launches += row.launches;
+      day.launchMsTotal += row.totalMs;
+      const gameEntry = gameStatsMap.get(row.gameId);
+      if (gameEntry) {
+        gameEntry.launches += row.launches;
+        gameEntry.launchMsTotal += row.totalMs;
       }
     }
 
@@ -406,11 +460,16 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
 
     const daily = [...dailyMap.values()]
       .sort((a, b) => a.date.localeCompare(b.date))
-      .map((day) => ({
+      .map(({ launchMsTotal, ...day }) => ({
         ...day,
         loadSuccessRate: rate(day.loadsSucceeded, day.loadsStarted),
+        averageLaunchMs: averageMs(launchMsTotal, day.launches),
         totalRevenueCents: day.portalRevenueCents + day.studioRevenueCents,
       }));
+    const launchTotals = [...dailyMap.values()].reduce(
+      (acc, day) => ({ launches: acc.launches + day.launches, ms: acc.ms + day.launchMsTotal }),
+      { launches: 0, ms: 0 },
+    );
 
     const totals = daily.reduce((acc, day) => {
       acc.plays += day.plays;
@@ -433,9 +492,10 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
       adImpressionsStudio: 0,
     });
 
-    const gameBreakdown = [...gameStatsMap.values()].map((game) => ({
+    const gameBreakdown = [...gameStatsMap.values()].map(({ launchMsTotal, ...game }) => ({
       ...game,
       loadSuccessRate: rate(game.loadsSucceeded, game.loadsStarted),
+      averageLaunchMs: averageMs(launchMsTotal, game.launches),
       totalRevenueCents: game.portalRevenueCents + game.studioRevenueCents,
     }));
 
@@ -449,6 +509,8 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
       summary: {
         ...totals,
         loadSuccessRate: rate(totals.loadsSucceeded, totals.loadsStarted),
+        launches: launchTotals.launches,
+        averageLaunchMs: averageMs(launchTotals.ms, launchTotals.launches),
         estimatedRevenueCents: {
           portal: portalNetCents,
           studio: studioNetCents,

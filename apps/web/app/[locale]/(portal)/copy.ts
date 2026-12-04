@@ -20,6 +20,8 @@ export function catalogCopy(locale: string) {
     advertisement: 'Quảng cáo', preroll: 'Quảng cáo trước trận', adLoading: 'Đang tải tài nguyên game…',
     adOffer: 'Giới thiệu trên cổng game', adTitle: 'Sky Striker Ace', adDescription: 'Chiến đấu trên tầng mây — chơi ngay.',
     adSponsor: 'Tự giới thiệu bởi cổng game', continueGame: 'Tiếp tục vào game', muteAd: 'Tắt tiếng trò chơi', watchAd: 'Xem quảng cáo nhận thưởng',
+    linkTitle: 'Liên kết tài khoản?', linkYes: 'Liên kết tài khoản', linkNo: 'Để sau',
+    linkDescription: 'muốn liên kết tài khoản cổng game của bạn với tài khoản bạn đã có trên trang của studio phát triển.',
     description: 'Khám phá và chơi game HTML5 miễn phí ngay trên trình duyệt.',
   } : {
     tagline: 'Play in your browser', home: 'Home', browse: 'Browse', trending: 'Trending', new: 'New releases',
@@ -35,6 +37,8 @@ export function catalogCopy(locale: string) {
     advertisement: 'Advertisement', preroll: 'Pre-roll ad', adLoading: 'Loading game resources…',
     adOffer: 'Featured on portal', adTitle: 'Sky Striker Ace', adDescription: 'Fly above the clouds — play now.',
     adSponsor: 'Portal house promotion', continueGame: 'Continue to game', muteAd: 'Mute game audio', watchAd: 'Watch ad for a reward',
+    linkTitle: 'Link your account?', linkYes: 'Link account', linkNo: 'Not now',
+    linkDescription: 'wants to link your portal account with the account you already have on the game studio’s website.',
     description: 'Discover free HTML5 games and play instantly in your browser.',
   };
 }

@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 export const REQUEST_TIMEOUT_MS = 10_000;
 export const AD_COMPLETION_TIMEOUT_MS = 180_000;
+export const ACCOUNT_LINK_TIMEOUT_MS = 300_000;
+export const MAX_ERROR_MESSAGE_LENGTH = 500;
+export const MAX_ERROR_SOURCE_LENGTH = 500;
+export const MAX_ERROR_STACK_LENGTH = 2_000;
+export const MAX_ERROR_EVENTS_PER_MINUTE = 10;
+export const MAX_LAUNCH_MS = 3_600_000;
 export const MAX_DATA_BYTES = 1_048_576;
 export const BANNER_SIZES = ['300x250', '728x90', '320x50', '300x600'] as const;
 export type BannerSize = (typeof BANNER_SIZES)[number];
@@ -16,7 +22,17 @@ export const adPlacement = z.enum(['midgame', 'rewarded']);
 export const adError = z.enum(['adsDisabled', 'unfilled', 'adblock', 'adCooldown', 'other']);
 export const gameUser = z.strictObject({ id: z.string().min(1).max(128), username: z.string().min(1).max(64) });
 export type GameUser = z.infer<typeof gameUser>;
-export const settings = z.strictObject({ muteAudio: z.boolean() });
+export const settings = z.strictObject({ muteAudio: z.boolean(), disableChat: z.boolean().optional() });
+export const accountLinkResponse = z.enum(['yes', 'no']);
+export const gameErrorReport = z.strictObject({
+  kind: z.enum(['error', 'unhandledrejection']),
+  message: z.string().max(MAX_ERROR_MESSAGE_LENGTH),
+  source: z.string().max(MAX_ERROR_SOURCE_LENGTH).optional(),
+  line: z.number().int().min(0).optional(),
+  col: z.number().int().min(0).optional(),
+  stack: z.string().max(MAX_ERROR_STACK_LENGTH).optional(),
+});
+export const gameLaunchReport = z.strictObject({ ms: z.number().int().min(0).max(MAX_LAUNCH_MS) });
 export const systemInfo = z.strictObject({
   countryCode: z.string().regex(/^[A-Z]{2}$/),
   locale: z.string().min(1).max(35),
@@ -73,6 +89,9 @@ export type GameEvent = z.infer<typeof gameEvent>;
 export type AdPlacement = z.infer<typeof adPlacement>;
 export type AdError = z.infer<typeof adError>;
 export type Settings = z.infer<typeof settings>;
+export type AccountLinkResponse = z.infer<typeof accountLinkResponse>;
+export type GameErrorReport = z.infer<typeof gameErrorReport>;
+export type GameLaunchReport = z.infer<typeof gameLaunchReport>;
 export type SystemInfo = z.infer<typeof systemInfo>;
 export type AchievementItem = z.infer<typeof achievementItem>;
 export type AchievementUnlockResult = z.infer<typeof achievementUnlockResult>;
@@ -89,11 +108,14 @@ export const gameMessage = z.discriminatedUnion('type', [
   envelope('sdk.ready', empty),
   envelope('sdk.init', empty),
   envelope('game.event', z.strictObject({ event: gameEvent })),
+  envelope('game.error', gameErrorReport),
+  envelope('game.launch', gameLaunchReport),
   envelope('ad.request', z.strictObject({ placement: adPlacement })),
   envelope('ad.hasAdblock', empty),
   envelope('user.get', empty),
   envelope('user.prompt', empty),
   envelope('user.token', empty),
+  envelope('user.linkPrompt', empty),
   envelope('achievements.unlock', z.strictObject({ id: achievementId })),
   envelope('achievements.progress', z.strictObject({ id: achievementId, value: achievementProgressValue })),
   envelope('achievements.list', empty),
@@ -122,6 +144,7 @@ export const hostMessage = z.discriminatedUnion('type', [
   envelope('user.prompted', z.strictObject({ opened: z.boolean() })),
   envelope('user.issued', z.strictObject({ token: z.string().min(1).max(4096).nullable() })),
   envelope('auth.changed', z.strictObject({ user: gameUser.nullable() })),
+  envelope('user.linkResult', z.strictObject({ response: accountLinkResponse })),
   envelope('achievements.unlocked', achievementUnlockResult),
   envelope('achievements.progressed', achievementProgressResult),
   envelope('achievements.listed', z.strictObject({ achievements: z.array(achievementItem) })),

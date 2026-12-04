@@ -88,3 +88,58 @@ test('round-trips S3, S6, and S7 messages and rejects invalid payloads', () => {
   expect(hostMessage.safeParse(message('user.current', { user: { id: 'u1', username: 'p' } })).success).toBe(true);
   expect(hostMessage.safeParse({ ...message('banner.cleared', {}), payload: { extra: 1 } }).success).toBe(false);
 });
+
+test('round-trips T5 account link, settings, error, and launch messages', () => {
+  const report = {
+    kind: 'error', message: 'boom', source: 'https://g-1.games.example/main.js', line: 12, col: 4, stack: 'Error: boom\n    at main.js:12:4',
+  } as const;
+  const requests = [
+    message('user.linkPrompt', {}),
+    message('game.error', report),
+    message('game.error', { kind: 'unhandledrejection', message: 'rejected' }),
+    message('game.launch', { ms: 0 }),
+    message('game.launch', { ms: 3_600_000 }),
+  ];
+  const replies = [
+    message('user.linkResult', { response: 'yes' }),
+    message('user.linkResult', { response: 'no' }),
+    message('settings.changed', { muteAudio: false, disableChat: true }),
+    message('sdk.initialized', {
+      systemInfo: { countryCode: 'VN', locale: 'vi', device: 'mobile', applicationType: 'browser' },
+      settings: { muteAudio: true, disableChat: false },
+    }),
+  ];
+  for (const request of requests) expect(gameMessage.parse(structuredClone(request))).toEqual(request);
+  for (const reply of replies) expect(hostMessage.parse(structuredClone(reply))).toEqual(reply);
+});
+
+test('rejects malformed T5 messages and wrong directions', () => {
+  // user.linkPrompt
+  expect(gameMessage.safeParse({ ...message('user.linkPrompt', {}), payload: { force: true } }).success).toBe(false);
+  expect(hostMessage.safeParse(message('user.linkPrompt', {})).success).toBe(false);
+  // user.linkResult
+  expect(hostMessage.safeParse({ ...message('user.linkResult', { response: 'yes' }), payload: { response: 'maybe' } }).success).toBe(false);
+  expect(hostMessage.safeParse({ ...message('user.linkResult', { response: 'yes' }), payload: {} }).success).toBe(false);
+  expect(gameMessage.safeParse(message('user.linkResult', { response: 'yes' })).success).toBe(false);
+  // settings.disableChat
+  expect(hostMessage.safeParse({
+    ...message('settings.changed', { muteAudio: false }), payload: { muteAudio: false, disableChat: 'yes' },
+  }).success).toBe(false);
+  // game.error
+  const error = message('game.error', { kind: 'error', message: 'boom' });
+  expect(gameMessage.safeParse({ ...error, payload: { kind: 'warning', message: 'boom' } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...error, payload: { kind: 'error', message: 'x'.repeat(501) } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...error, payload: { kind: 'error', message: 'boom', stack: 'x'.repeat(2_001) } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...error, payload: { kind: 'error', message: 'boom', source: 'x'.repeat(501) } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...error, payload: { kind: 'error', message: 'boom', line: -1 } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...error, payload: { kind: 'error', message: 'boom', col: 1.5 } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...error, payload: { kind: 'error', message: 'boom', cookie: 'x' } }).success).toBe(false);
+  expect(hostMessage.safeParse(error).success).toBe(false);
+  // game.launch
+  const launch = message('game.launch', { ms: 1 });
+  expect(gameMessage.safeParse({ ...launch, payload: { ms: -1 } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...launch, payload: { ms: 3_600_001 } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...launch, payload: { ms: 12.5 } }).success).toBe(false);
+  expect(gameMessage.safeParse({ ...launch, payload: {} }).success).toBe(false);
+  expect(hostMessage.safeParse(launch).success).toBe(false);
+});

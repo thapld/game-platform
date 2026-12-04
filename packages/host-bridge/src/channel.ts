@@ -1,6 +1,7 @@
 import {
-  exactHttpOrigin, gameMessage, leaderboardEntry, message, settings as settingsSchema, systemInfo as systemInfoSchema,
-  type GameEvent, type LeaderboardEntry, type MessageTarget, type Settings, type SystemInfo, type WindowMessage,
+  MAX_ERROR_EVENTS_PER_MINUTE, exactHttpOrigin, gameMessage, leaderboardEntry, message, settings as settingsSchema,
+  systemInfo as systemInfoSchema, type GameErrorReport, type GameEvent, type LeaderboardEntry, type MessageTarget, type Settings,
+  type SystemInfo, type WindowMessage,
 } from '@gp/protocol';
 import { z } from 'zod';
 import { respondToAuth, type BridgeAuth } from './auth';
@@ -114,8 +115,14 @@ export function acceptReady(event: WindowMessage, origin: string, source: unknow
   return gameMessage.safeParse(event.data).data?.type === 'sdk.ready';
 }
 
+function normalizeSettings(value: Settings) {
+  const parsed = settingsSchema.parse(value);
+  return { muteAudio: parsed.muteAudio, disableChat: parsed.disableChat ?? false };
+}
+
 export function createHostBridge({
-  host, frame, gameOrigin, ads, systemInfo, onGameEvent, auth, achievements, data, leaderboard, banner, initialSettings = { muteAudio: false },
+  host, frame, gameOrigin, ads, systemInfo, onGameEvent, onGameError, onLaunch, auth, achievements, data, leaderboard, banner,
+  initialSettings = { muteAudio: false },
 }: {
   host: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
   frame: () => MessageTarget | null;
@@ -123,6 +130,10 @@ export function createHostBridge({
   ads: ReturnType<typeof createAdController>;
   systemInfo: SystemInfo;
   onGameEvent?: (event: GameEvent | 'init') => void;
+  /** Uncaught game errors, capped at 10 per rolling minute on the portal side too. */
+  onGameError?: (error: GameErrorReport) => void;
+  /** The first loadingStart→loadingStop duration reported by the game. */
+  onLaunch?: (ms: number) => void;
   initialSettings?: Settings;
   auth?: BridgeAuth;
   achievements?: BridgeAchievements;
@@ -132,10 +143,20 @@ export function createHostBridge({
 }) {
   const origin = exactHttpOrigin(gameOrigin);
   const info = systemInfoSchema.parse(systemInfo);
-  let settings = settingsSchema.parse(initialSettings);
+  let settings = normalizeSettings(initialSettings);
   let port: MessagePort | undefined;
   let initialized = false;
+  let launchReported = false;
   let unsubscribe: (() => void) | undefined;
+  const errorTimes: number[] = [];
+
+  function acceptError() {
+    const now = Date.now();
+    while (errorTimes.length && now - errorTimes[0] >= 60_000) errorTimes.shift();
+    if (errorTimes.length >= MAX_ERROR_EVENTS_PER_MINUTE) return false;
+    errorTimes.push(now);
+    return true;
+  }
 
   async function handle({ data: rawData }: MessageEvent) {
     const request = gameMessage.safeParse(rawData).data;
@@ -157,7 +178,8 @@ export function createHostBridge({
     switch (type) {
       case 'user.get':
       case 'user.prompt':
-      case 'user.token': {
+      case 'user.token':
+      case 'user.linkPrompt': {
         const response = await respondToAuth(request, auth);
         if (port === activePort) activePort.postMessage(response);
         break;
@@ -172,6 +194,17 @@ export function createHostBridge({
       case 'game.event':
         onGameEvent?.(request.payload.event);
         banner?.setGameState(request.payload.event);
+        port.postMessage(message('game.ack', {}, id));
+        break;
+      case 'game.error':
+        if (acceptError()) onGameError?.(request.payload);
+        port.postMessage(message('game.ack', {}, id));
+        break;
+      case 'game.launch':
+        if (!launchReported) {
+          launchReported = true;
+          onLaunch?.(request.payload.ms);
+        }
         port.postMessage(message('game.ack', {}, id));
         break;
       case 'ad.hasAdblock':
@@ -267,7 +300,7 @@ export function createHostBridge({
 
   return {
     setSettings(value: Settings) {
-      settings = settingsSchema.parse(value);
+      settings = normalizeSettings(value);
       if (initialized) port?.postMessage(message('settings.changed', settings));
     },
     close() {
