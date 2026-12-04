@@ -27,7 +27,8 @@ Top 3 file rủi ro:
 Cloudflare (proxy, Full strict theo từng host, cache g-*)
    │ Origin Rule → cổng 2443 (80/443 của VPS đã thuộc dự án khác, D28)
    ▼
-caddy:2443 (Origin Certificate, chỉ nhận IP Cloudflare) ── play.demover.site ──► web:3000 (Next standalone; rewrite /api/* → api:4000; phục vụ /sdk/v1.js)
+caddy:2443 (Origin Certificate, chỉ nhận IP Cloudflare) ── play.demover.site /api/* ──► api:4000 (giữ nguyên đường dẫn, D30)
+      ├─ play.demover.site (các đường dẫn còn lại) ──► web:3000 (Next standalone; phục vụ /sdk/v1.js)
       └─ *.demotevi.space ──► game-edge:8787 (tin X-Forwarded-Proto/Host chỉ khi đến từ caddy)
 web, api, worker, game-edge ─► postgres:16, redis:7, rustfs:1.0.7 (mạng nội bộ, không publish cổng)
 ```
@@ -92,7 +93,7 @@ web, api, worker, game-edge ─► postgres:16, redis:7, rustfs:1.0.7 (mạng n�
 ## 7. Test Plan
 - `<TEST_CMD>` = `pnpm check`. Chạy thêm `pnpm e2e` và `pnpm visual` khi sửa UI, SDK, bridge hoặc hosting.
 - Mới:
-  - `pnpm prod:smoke`: build 2 image, dựng compose prod local (cert tự ký, hosts `play.local.test`/`g-*.games.local.test`), chạy Playwright smoke gồm trang chủ, mở game, preroll mock, đăng ký bằng email (mailpit), upload build qua API.
+  - `pnpm prod:smoke`: build 2 image, dựng compose prod local (cert tự ký, hosts `play.local.test`/`g-*.games.local.test`), chạy Playwright smoke gồm trang chủ, mở game, preroll mock, đăng ký bằng email (mailpit), upload build qua Caddy đến API theo D30.
   - Lighthouse CI chạy trong `pnpm e2e --project=perf`.
 - Test bắt buộc thêm:
   - hosting: bảng pattern/origin ở Risk 2; CSP không chứa `apiOrigin`.
