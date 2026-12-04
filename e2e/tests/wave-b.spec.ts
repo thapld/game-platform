@@ -48,13 +48,13 @@ test('signed-in player unlocks achievements, persists cloud save, submits leader
     });
 
     const zip = await sampleArchive();
-    const { build, uploadUrl, uploadHeaders } = await post(studioClient.request, `/api/studio/games/${game.id}/builds`, {
-      version: '1.0.0',
-      size: zip.length,
+    const uploaded = await studioClient.request.post(`/api/studio/games/${game.id}/builds`, {
+      headers: { origin: portalOrigin },
+      multipart: { version: '1.0.0', file: { name: 'build.zip', mimeType: 'application/zip', buffer: zip } },
     });
-    const uploaded = await studioClient.request.put(uploadUrl, { data: zip, headers: uploadHeaders });
-    expect(uploaded.ok()).toBe(true);
-    await post(studioClient.request, `/api/studio/builds/${build.id}/submit`, {});
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+    const { build } = await uploaded.json() as { build: { id: string; status: string; size: number } };
+    expect(build).toMatchObject({ status: 'uploaded', size: zip.length });
     await expect.poll(async () => (await qaClient.request.get(`/api/qa/builds/${build.id}/preview`)).status(), { timeout: 20_000 }).toBe(200);
 
     await qaClient.goto('/admin');

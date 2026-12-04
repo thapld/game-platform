@@ -21,7 +21,8 @@
     "nodemailer": "^8.0.0",
     "@gp/hosting": "workspace:*",
     "@aws-sdk/client-s3": "^3.0.0",
-    "@aws-sdk/s3-request-presigner": "^3.0.0",
+    "@aws-sdk/lib-storage": "^3.1184.0",
+    "@fastify/multipart": "^10.1.9",
     "bullmq": "^5.0.0"
   },
   "devDependencies": {

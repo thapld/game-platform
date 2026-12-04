@@ -1,7 +1,7 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { Queue } from 'bullmq';
 import { connectDatabase, databaseUrl } from '@gp/db';
-import { validateHostingConfig } from '@gp/hosting';
+import { storageConfig, validateHostingConfig } from '@gp/hosting';
 import { createBuildWorker } from './build/process.js';
 import { createRevenueWorker } from './revenue/allocate.js';
 import { createStatsWorker } from './stats/aggregate.js';
@@ -15,16 +15,8 @@ const { sdkUrl } = validateHostingConfig({
   sdkUrl: process.env.SDK_URL ?? new URL('/sdk.js', (process.env.GAME_ORIGIN_PATTERN ?? 'http://{gameId}.games.localhost:8787').replace('{gameId}', 'sample')).href,
 });
 const { db, close } = connectDatabase(databaseUrl());
-const bucket = process.env.S3_BUCKET ?? 'game-builds';
-const s3 = new S3Client({
-  region: 'us-east-1',
-  endpoint: process.env.S3_ENDPOINT ?? 'http://127.0.0.1:9000',
-  forcePathStyle: true,
-  credentials: {
-    accessKeyId: process.env.S3_ACCESS_KEY_ID ?? 'gp_local',
-    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? 'gp_local_dev',
-  },
-});
+const { bucket, client: storage } = storageConfig(process.env);
+const s3 = new S3Client(storage);
 const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:56379';
 const { worker } = createBuildWorker({
   db,

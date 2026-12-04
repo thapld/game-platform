@@ -50,7 +50,4 @@ export const gameMetadata = z.strictObject({
 export const gameInput = gameMetadata.extend({ slug });
 export type GameMetadata = z.infer<typeof gameMetadata>;
 
-export const buildInput = z.strictObject({
-  version: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$/),
-  size: z.number().int().positive(),
-});
+export const buildVersion = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$/);

@@ -1,5 +1,19 @@
 import Fastify from 'fastify';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+
+// An empty ZIP archive: just the end-of-central-directory record.
+const emptyZip = Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1');
+
+async function multipartBody(version: string | undefined, file?: { name: string; type: string; data: Uint8Array }) {
+  const form = new FormData();
+  if (version !== undefined) form.append('version', version);
+  if (file) form.append('file', new Blob([new Uint8Array(file.data)], { type: file.type }), file.name);
+  const encoded = new Response(form);
+  return {
+    payload: Buffer.from(await encoded.arrayBuffer()),
+    headers: { 'content-type': encoded.headers.get('content-type')! },
+  };
+}
 
 test('studio reads require a verified session and writes require the exact portal origin', async () => {
   const app = Fastify();
@@ -15,6 +29,16 @@ test('studio reads require a verified session and writes require the exact porta
     expect((await app.inject({
       method: 'POST', url: '/api/studio', headers: { origin: 'https://portal.example' }, payload: { name: 'New studio' },
     })).statusCode).toBe(401);
+    // Build uploads are rejected before any multipart parsing or storage write.
+    const upload = await multipartBody('1.0.0', { name: 'build.zip', type: 'application/zip', data: emptyZip });
+    expect((await app.inject({
+      method: 'POST', url: '/api/studio/games/any-game/builds', ...upload,
+      headers: { ...upload.headers, origin: 'https://portal.example' },
+    })).statusCode).toBe(401);
+    expect((await app.inject({
+      method: 'POST', url: '/api/studio/games/any-game/builds', ...upload,
+      headers: { ...upload.headers, origin: 'https://evil.example' },
+    })).statusCode).toBe(403);
   } finally {
     await app.close();
   }
@@ -33,7 +57,7 @@ test('game definitions validate XP ranges, uniqueness and canonical backend orig
   expect(gameMetadata.safeParse({ ...metadata, backendOrigins: ['https://game-api.example/game'] }).success).toBe(false);
 });
 
-test('studio approval and membership guard game management and size-bound builds', async () => {
+test('studio approval and membership guard game management and build uploads', async () => {
   const { randomUUID } = await import('node:crypto');
   const { connectDatabase, databaseUrl } = await import('@gp/db');
   const { categories, games } = await import('@gp/db/catalog');
@@ -105,24 +129,16 @@ test('studio approval and membership guard game management and size-bound builds
       tags: [{ en: 'Arcade', vi: 'Giải trí' }],
       backendOrigins: [],
     });
-    const reserve = { method: 'POST', url: gameUrl + '/builds', headers } as const;
-    expect((await app.inject({ ...reserve, payload: { size: 300_000_000, version: '1.0.0' } })).statusCode).toBe(413);
-    const reserved = await app.inject({ ...reserve, payload: { size: 100, version: '1.0.0' } });
-    expect(reserved.statusCode).toBe(201);
-    const { build, uploadUrl, uploadHeaders } = reserved.json();
-    expect(uploadHeaders).toEqual({ 'Content-Type': 'application/zip', 'If-None-Match': '*' });
-    expect(new URL(uploadUrl).pathname).toMatch(new RegExp(`/uploads/${build.id}$`));
-    expect(new URL(uploadUrl).searchParams.get('X-Amz-SignedHeaders')?.split(';'))
-      .toEqual(expect.arrayContaining(['content-length', 'content-type', 'if-none-match']));
-    const duplicate = await app.inject({ ...reserve, payload: { size: 100, version: '1.0.0' } });
-    expect(duplicate.json().build.id).toBe(build.id);
-    expect((await app.inject({ ...reserve, payload: { size: 200, version: '1.0.0' } })).statusCode).toBe(409);
+    const upload = await multipartBody('1.0.0', { name: 'build.zip', type: 'application/zip', data: emptyZip });
+    const uploadTo = (url: string, authorization: string) => app.inject({
+      method: 'POST', url, ...upload, headers: { ...upload.headers, origin, authorization },
+    });
+    expect((await uploadTo(gameUrl + '/builds', outsider)).statusCode).toBe(404);
+    expect((await uploadTo('/api/studio/games/missing-game/builds', owner)).statusCode).toBe(404);
     expect((await app.inject({
-      method: 'POST', url: `/api/studio/builds/${build.id}/submit`, headers: { ...headers, authorization: outsider },
-    })).statusCode).toBe(404);
-    expect((await app.inject({
-      method: 'POST', url: `/api/studio/builds/${build.id}/submit`, headers,
-    })).statusCode).toBe(422);
+      method: 'POST', url: gameUrl + '/builds', headers, payload: { version: '1.0.0', size: 100 },
+    })).statusCode).toBe(415);
+    expect((await app.inject({ url: '/api/studio', headers })).json().builds).toEqual([]);
   } finally {
     await app.close();
     try {
@@ -136,70 +152,74 @@ test('studio approval and membership guard game management and size-bound builds
   }
 });
 
-test('build submission validates S3 HEAD metadata and enqueues deterministic BullMQ job', async () => {
+test('build uploads stream into S3 storage, enforce size and type, remove partial objects and enqueue the build job', async () => {
   const { randomUUID } = await import('node:crypto');
+  const { request: httpRequest } = await import('node:http');
   const {
-    CreateBucketCommand, DeleteObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client, S3ServiceException,
+    CreateBucketCommand, DeleteBucketCommand, DeleteObjectCommand, HeadObjectCommand, ListMultipartUploadsCommand,
+    ListObjectsV2Command, PutObjectCommand, S3Client, S3ServiceException,
   } = await import('@aws-sdk/client-s3');
   const { Queue } = await import('bullmq');
   const { connectDatabase, databaseUrl } = await import('@gp/db');
   const { users } = await import('@gp/db/auth');
   const { categories, games } = await import('@gp/db/catalog');
-  const { studioMembers, studios } = await import('@gp/db/studio');
-  const { eq } = await import('drizzle-orm');
+  const { builds, studioMembers, studios } = await import('@gp/db/studio');
+  const { storageConfig } = await import('@gp/hosting');
+  const { and, eq, inArray } = await import('drizzle-orm');
   const { studioRoutes } = await import('../src/studio/routes.js');
 
   const token = randomUUID().slice(0, 12);
-  const queuePrefix = process.env.BUILD_QUEUE_PREFIX ?? `gp-api-test-${token}`;
-  const previousPrefix = process.env.BUILD_QUEUE_PREFIX;
-  process.env.BUILD_QUEUE_PREFIX = queuePrefix;
+  const queuePrefix = `gp-api-test-${token}`;
+  // A dedicated bucket proves that failed uploads leave no object or multipart upload behind.
+  const bucket = `studio-upload-${token}`;
+  vi.stubEnv('BUILD_QUEUE_PREFIX', queuePrefix);
+  vi.stubEnv('S3_BUCKET', bucket);
+  vi.stubEnv('MAX_BUILD_MB', '6');
+  const mb = 1024 * 1024;
 
   const owner = `studio-sub-${token}`;
+  const outsider = `studio-out-${token}`;
   const studioId = `studio-sub-${token}`;
   const categoryId = `cat-sub-${token}`;
   const gameId = `game-sub-${token}`;
   const origin = 'https://portal.example';
-  const bucket = process.env.S3_BUCKET ?? 'game-builds';
-  const endpoint = process.env.S3_ENDPOINT ?? 'http://127.0.0.1:9000';
   const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:56379';
-
-  const s3 = new S3Client({
-    region: 'us-east-1',
-    endpoint,
-    forcePathStyle: true,
-    credentials: {
-      accessKeyId: process.env.S3_ACCESS_KEY_ID ?? 'gp_local',
-      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? 'gp_local_dev',
-    },
-  });
-  try {
-    await s3.send(new HeadBucketCommand({ Bucket: bucket }));
-  } catch (error) {
-    if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) {
-      await s3.send(new CreateBucketCommand({ Bucket: bucket }));
-    } else {
-      throw error;
+  const s3 = new S3Client(storageConfig(process.env).client);
+  const listObjects = async () => (await s3.send(new ListObjectsV2Command({ Bucket: bucket }))).Contents?.map(({ Key }) => Key) ?? [];
+  const listMultipart = async () => (await s3.send(new ListMultipartUploadsCommand({ Bucket: bucket }))).Uploads?.map(({ Key }) => Key) ?? [];
+  async function waitFor(check: () => Promise<boolean>) {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    throw new Error('Condition not reached');
   }
 
   const { db, close } = connectDatabase(databaseUrl());
   const app = Fastify();
   app.decorate('db', db);
   app.decorate('portalOrigin', origin);
-  app.decorate('portalUser', async (headers) => (headers.authorization === owner
-    ? { id: owner, username: owner, name: owner, role: 'player', email: `${owner}@example.com`, level: 1, xp: 0 }
-    : null));
-  await app.register(studioRoutes);
-
+  app.decorate('portalUser', async (headers) => {
+    const id = headers.authorization;
+    if (id !== owner && id !== outsider) return null;
+    return { id, username: id, name: id, role: 'player', email: `${id}@example.com`, level: 1, xp: 0 };
+  });
   const queue = new Queue<{ buildId: string }>('game-builds', {
     prefix: queuePrefix,
     connection: { url: redisUrl, maxRetriesPerRequest: 1 },
   });
-  const headers = { origin, authorization: owner };
-  const uploadedKeys: string[] = [];
+  const url = `/api/studio/games/${gameId}/builds`;
+  const send = async (body: Awaited<ReturnType<typeof multipartBody>>, authorization?: string) => app.inject({
+    method: 'POST', url, ...body,
+    headers: { ...body.headers, origin, ...(authorization ? { authorization } : {}) },
+  });
+  const versions = async (version: string) => db.select({ id: builds.id }).from(builds)
+    .where(and(eq(builds.gameId, gameId), eq(builds.version, version)));
 
   try {
-    await db.insert(users).values({ id: owner, name: owner, username: owner, email: `${owner}@example.com` });
+    await s3.send(new CreateBucketCommand({ Bucket: bucket }));
+    await app.register(studioRoutes);
+    await db.insert(users).values([owner, outsider].map((id) => ({ id, name: id, username: id, email: `${id}@example.com` })));
     await db.insert(studios).values({ id: studioId, name: 'Submit Studio', refCode: `ref-${token}`, status: 'approved' });
     await db.insert(studioMembers).values({ studioId, userId: owner });
     await db.insert(categories).values({ id: categoryId, name: { en: 'Action', vi: 'Hành động' } });
@@ -213,52 +233,103 @@ test('build submission validates S3 HEAD metadata and enqueues deterministic Bul
       studioId,
       studioName: 'Submit Studio',
     });
+    const zipFile = (data: Uint8Array) => ({ name: 'build.zip', type: 'application/zip', data });
+    const valid = await multipartBody('1.0.1', zipFile(emptyZip));
 
-    const payload = Buffer.from('PK\x05\x06' + '\0'.repeat(18));
-    const wrongTypeRes = await app.inject({
-      method: 'POST', url: `/api/studio/games/${gameId}/builds`, headers, payload: { version: '1.0.0', size: payload.length },
+    // Unauthorized: no session, or a user outside the owning studio.
+    expect((await send(valid)).statusCode).toBe(401);
+    expect((await send(valid, outsider)).statusCode).toBe(404);
+
+    // Wrong type: non-ZIP MIME/extension, or a .zip name whose bytes are not a ZIP archive.
+    const text = await send(await multipartBody('1.0.1', { name: 'build.txt', type: 'text/plain', data: Buffer.from('hello') }), owner);
+    expect(text.statusCode).toBe(415);
+    const disguised = await send(await multipartBody('1.0.1', zipFile(Buffer.from('<html>'))), owner);
+    expect(disguised.statusCode).toBe(415);
+    expect((await send(await multipartBody(undefined, zipFile(emptyZip)), owner)).statusCode).toBe(400);
+    expect((await send(await multipartBody('bad version!', zipFile(emptyZip)), owner)).statusCode).toBe(400);
+
+    // Oversize: 7 MB against a 6 MB limit. The first 5 MB part reaches storage as a
+    // multipart upload before the limit trips, so cleanup must abort it.
+    const large = Buffer.alloc(7 * mb);
+    Buffer.from('PK\x03\x04', 'latin1').copy(large);
+    const oversize = await send(await multipartBody('1.0.1', zipFile(large)), owner);
+    expect(oversize.statusCode).toBe(413);
+    expect(oversize.json().message).toBe('Build exceeds the upload size limit');
+    expect(await listObjects()).toEqual([]);
+    expect(await listMultipart()).toEqual([]);
+    expect(await versions('1.0.1')).toEqual([]);
+
+    // Cancelled mid-stream: the client disconnects after the first part reached storage.
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const address = app.server.address();
+    if (!address || typeof address === 'string') throw new Error('Server address unavailable');
+    const boundary = `gp-cancel-${token}`;
+    const cancelled = httpRequest({
+      host: '127.0.0.1', port: address.port, method: 'POST', path: url,
+      headers: { origin, authorization: owner, 'content-type': `multipart/form-data; boundary=${boundary}` },
     });
-    expect(wrongTypeRes.statusCode).toBe(201);
-    const wrongBuildId = wrongTypeRes.json().build.id as string;
-    await s3.send(new PutObjectCommand({ Bucket: bucket, Key: `uploads/${wrongBuildId}`, Body: payload, ContentType: 'text/plain' }));
-    uploadedKeys.push(`uploads/${wrongBuildId}`);
-    expect((await app.inject({ method: 'POST', url: `/api/studio/builds/${wrongBuildId}/submit`, headers })).statusCode).toBe(422);
+    cancelled.on('error', () => {});
+    cancelled.write(`--${boundary}\r\nContent-Disposition: form-data; name="version"\r\n\r\n2.0.0\r\n`
+      + `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="build.zip"\r\nContent-Type: application/zip\r\n\r\n`);
+    const partial = Buffer.alloc(5.5 * mb);
+    Buffer.from('PK\x03\x04', 'latin1').copy(partial);
+    cancelled.write(partial);
+    await waitFor(async () => (await listMultipart()).length === 1);
+    cancelled.destroy();
+    await waitFor(async () => (await listMultipart()).length === 0);
+    expect(await listObjects()).toEqual([]);
+    expect(await versions('2.0.0')).toEqual([]);
 
-    const reserved = await app.inject({
-      method: 'POST', url: `/api/studio/games/${gameId}/builds`, headers, payload: { version: '1.0.1', size: payload.length },
-    });
-    expect(reserved.statusCode).toBe(201);
-    const { build, uploadUrl, uploadHeaders } = reserved.json() as {
-      build: { id: string }; uploadUrl: string; uploadHeaders: Record<string, string>;
-    };
-    const put = await fetch(uploadUrl, { method: 'PUT', headers: uploadHeaders, body: payload });
-    expect(put.status).toBe(200);
-    uploadedKeys.push(`uploads/${build.id}`);
-
-    const submitted = await app.inject({ method: 'POST', url: `/api/studio/builds/${build.id}/submit`, headers });
-    expect(submitted.statusCode).toBe(200);
-    expect(submitted.json().build.status).toBe('uploaded');
-
+    // Happy path: the archive is stored, the build row is created and the job is queued.
+    const created = await send(valid, owner);
+    expect(created.statusCode).toBe(201);
+    const { build } = created.json() as { build: { id: string; status: string; size: number; version: string } };
+    expect(build).toMatchObject({ status: 'uploaded', size: emptyZip.length, version: '1.0.1' });
+    const stored = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: `uploads/${build.id}` }));
+    expect(stored.ContentLength).toBe(emptyZip.length);
+    expect(stored.ContentType).toBe('application/zip');
+    expect(await listObjects()).toEqual([`uploads/${build.id}`]);
     const job = await queue.getJob(build.id);
-    expect(job).toBeTruthy();
     expect(job?.id).toBe(build.id);
     expect(job?.data).toEqual({ buildId: build.id });
 
-    const dashboard = await app.inject({ url: '/api/studio', headers });
-    expect(dashboard.statusCode).toBe(200);
-    expect(dashboard.json().builds.map((b: { id: string }) => b.id)).toEqual(expect.arrayContaining([wrongBuildId, build.id]));
+    // The storage honours conditional writes, so an uploaded build can never be overwritten.
+    const overwrite = await s3.send(new PutObjectCommand({
+      Bucket: bucket, Key: `uploads/${build.id}`, Body: 'replaced', IfNoneMatch: '*',
+    })).then(() => 200, (error: unknown) => error instanceof S3ServiceException ? error.$metadata.httpStatusCode : error);
+    expect(overwrite).toBe(412);
+
+    // Same version again is a conflict and stores nothing new.
+    expect((await send(valid, owner)).statusCode).toBe(409);
+    expect(await listObjects()).toEqual([`uploads/${build.id}`]);
+
+    // Retrying the queue hand-off is limited to members and keeps the deterministic job ID.
+    const submit = (authorization: string) => app.inject({
+      method: 'POST', url: `/api/studio/builds/${build.id}/submit`, headers: { origin, authorization },
+    });
+    expect((await submit(outsider)).statusCode).toBe(404);
+    const retried = await submit(owner);
+    expect(retried.statusCode).toBe(200);
+    expect(retried.json().build.status).toBe('uploaded');
+    expect((await queue.getJobs()).map(({ id }) => id)).toEqual([build.id]);
+
+    const dashboard = await app.inject({ url: '/api/studio', headers: { authorization: owner } });
+    expect(dashboard.json().builds.map((b: { id: string }) => b.id)).toEqual([build.id]);
   } finally {
-    if (previousPrefix === undefined) delete process.env.BUILD_QUEUE_PREFIX;
-    else process.env.BUILD_QUEUE_PREFIX = previousPrefix;
+    vi.unstubAllEnvs();
     await app.close();
     await queue.obliterate({ force: true }).catch(() => {});
     await queue.close();
-    for (const Key of uploadedKeys) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key })).catch(() => {});
+    for (const Key of await listObjects().catch(() => [])) {
+      if (Key) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key })).catch(() => {});
+    }
+    await s3.send(new DeleteBucketCommand({ Bucket: bucket })).catch(() => {});
     s3.destroy();
     await db.delete(games).where(eq(games.id, gameId)).catch(() => {});
     await db.delete(categories).where(eq(categories.id, categoryId)).catch(() => {});
     await db.delete(studios).where(eq(studios.id, studioId)).catch(() => {});
-    await db.delete(users).where(eq(users.id, owner)).catch(() => {});
+    await db.delete(users).where(inArray(users.id, [owner, outsider])).catch(() => {});
     await close();
   }
-});
+}, 60_000);
+
