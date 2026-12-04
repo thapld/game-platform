@@ -1,12 +1,11 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Link } from '../../../../../i18n/navigation';
 
 export function GameReport({ slug, locale }: { slug: string; locale: string }) {
   const vi = locale === 'vi';
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'saving' | 'sent' | 'login' | 'error' | 'limited'>('idle');
+  const [status, setStatus] = useState<'idle' | 'saving' | 'sent' | 'error' | 'limited'>('idle');
 
   async function report(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -16,7 +15,7 @@ export function GameReport({ slug, locale }: { slug: string; locale: string }) {
       const response = await fetch(`/api/catalog/games/${encodeURIComponent(slug)}/report`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ detail }),
       });
-      setStatus(response.ok ? 'sent' : response.status === 401 ? 'login' : response.status === 429 ? 'limited' : 'error');
+      setStatus(response.ok ? 'sent' : response.status === 429 ? 'limited' : 'error');
     } catch {
       setStatus('error');
     }
@@ -35,7 +34,6 @@ export function GameReport({ slug, locale }: { slug: string; locale: string }) {
           <button type="submit" disabled={status === 'saving'} className="justify-self-start rounded-md bg-light-secondary-container px-3 py-2 dark:bg-dark-secondary-container">
             {vi ? 'Gửi báo cáo' : 'Send report'}
           </button>
-          {status === 'login' && <p role="alert"><Link className="underline" href="/login">{vi ? 'Đăng nhập để gửi báo cáo.' : 'Sign in to send a report.'}</Link></p>}
           {status === 'limited' && <p role="alert">{vi ? 'Bạn đã gửi quá nhiều báo cáo. Hãy thử lại sau.' : 'You’ve sent too many reports. Try again later.'}</p>}
           {status === 'error' && <p role="alert">{vi ? 'Không thể gửi báo cáo.' : 'Could not send the report.'}</p>}
         </form>}

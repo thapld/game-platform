@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { and, asc, count, desc, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import { catalogGameColumns, categories, gameReports, games, houseAds } from '@gp/db/catalog';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { createEventRateLimiter } from '../events/queue.js';
 import { registerCoverReads } from './covers.js';
 
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/);
@@ -17,26 +19,24 @@ const publicGame = sql`${games.status} = 'published'`;
 
 export async function catalogRoutes(app: FastifyInstance) {
   registerCoverReads(app);
+  const reportLimiter = createEventRateLimiter();
+  app.addHook('onClose', reportLimiter.close);
+  const reportPrefix = `${process.env.BUILD_QUEUE_PREFIX ?? 'gp'}:game-report`;
 
   app.post('/api/catalog/games/:slug/report', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
     if (request.headers.origin !== app.portalOrigin) return reply.code(403).send({ error: 'Invalid origin' });
-    const user = await app.portalUser(request.headers);
-    if (!user) return reply.code(401).send({ error: 'Sign in to report a game' });
     const params = z.object({ slug }).safeParse(request.params);
     const body = z.strictObject({ detail: z.string().trim().min(1).max(1000) }).safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: 'Invalid report' });
-    const result = await app.db.transaction(async (tx) => {
-      const [game] = await tx.select({ id: games.id }).from(games).where(and(publicGame, eq(games.slug, params.data.slug)));
-      if (!game) return 404;
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${user.id}))`);
-      const [recent] = await tx.select({ total: count() }).from(gameReports)
-        .where(and(eq(gameReports.userId, user.id), sql`${gameReports.createdAt} > now() - interval '1 hour'`));
-      if (recent.total >= 5) return 429;
-      await tx.insert(gameReports).values({ id: crypto.randomUUID(), userId: user.id, gameId: game.id, detail: body.data.detail });
-      return 201;
-    });
-    if (result !== 201) return reply.code(result).send({ error: result === 404 ? 'Game not found' : 'Too many reports' });
+    const user = await app.portalUser(request.headers);
+    const key = createHash('sha256').update(user ? `user:${user.id}` : `ip:${request.ip}`).digest('hex');
+    const [game] = await app.db.select({ id: games.id }).from(games).where(and(publicGame, eq(games.slug, params.data.slug)));
+    if (!game) return reply.code(404).send({ error: 'Game not found' });
+    if (!await reportLimiter.consume(`${reportPrefix}:${key}`, 1, 5, 3600)) {
+      return reply.code(429).send({ error: 'Too many reports' });
+    }
+    await app.db.insert(gameReports).values({ id: crypto.randomUUID(), userId: user?.id, gameId: game.id, detail: body.data.detail });
     return reply.code(201).send({ sent: true });
   });
 

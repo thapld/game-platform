@@ -10,7 +10,10 @@ test('Studio uploads a game via UI, QA plays and publishes it, and the portal li
   const fixture = waveFixtures();
   const qaContext = await browser.newContext({ baseURL: portalOrigin });
   const qa = await qaContext.newPage();
-  const adminContext = await browser.newContext({ baseURL: portalOrigin });
+  const adminContext = await browser.newContext({
+    baseURL: portalOrigin,
+    extraHTTPHeaders: { 'x-forwarded-for': `198.18.${parseInt(fixture.releaseSlug.slice(-4, -2), 16)}.${parseInt(fixture.releaseSlug.slice(-2), 16)}` },
+  });
   const admin = await adminContext.newPage();
   const zipDir = await mkdtemp(join(tmpdir(), 'gp-wave-a-ui-'));
   try {
@@ -75,10 +78,11 @@ test('Studio uploads a game via UI, QA plays and publishes it, and the portal li
     await expect(page.getByRole('button', { name: 'Start playing' })).toBeVisible();
 
     const report = `Controller input stops responding ${fixture.releaseSlug}`;
-    await page.getByRole('button', { name: 'Report a problem' }).click();
-    await page.getByLabel('Describe the problem').fill(report);
-    await page.getByRole('button', { name: 'Send report' }).click();
-    await expect(page.getByText('Report sent.')).toBeVisible();
+    await admin.goto(`/game/${fixture.releaseSlug}`);
+    await admin.getByRole('button', { name: 'Report a problem' }).click();
+    await admin.getByLabel('Describe the problem').fill(report);
+    await admin.getByRole('button', { name: 'Send report' }).click();
+    await expect(admin.getByText('Report sent.')).toBeVisible();
     await qa.goto('/admin/reports');
     const queued = qa.locator('article').filter({ hasText: report });
     await expect(queued).toBeVisible();

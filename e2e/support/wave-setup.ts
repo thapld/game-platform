@@ -6,6 +6,7 @@ import { accounts, users, type UserRole } from '@gp/db/auth';
 import { games } from '@gp/db/catalog';
 import { achievementsDef, achievementsUser, favorites, playSessions } from '@gp/db/player';
 import { builds, studioMembers, studios } from '@gp/db/studio';
+import { fixtureGames } from '../../apps/api/src/catalog/fixtures.js';
 import { catalogEnv } from '../game-edge-env.js';
 
 export default async function setupWave() {
@@ -43,6 +44,10 @@ export default async function setupWave() {
       password: await hashPassword(person.password),
     })));
     await db.transaction(async (tx) => {
+      for (const { id, featuredRank, badge } of fixtureGames) {
+        await tx.update(games).set({ featuredRank: featuredRank ?? null, badge: badge ?? null, trendingScore: 0 })
+          .where(eq(games.id, id));
+      }
       await tx.insert(users).values(people.map((person) => ({
         id: person.id, email: person.email, username: person.username, role: person.role, name: person.name,
         emailVerified: true, level: person.level, xp: person.xp,
