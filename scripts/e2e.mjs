@@ -9,7 +9,9 @@ if (perf) {
   if (result.error) throw result.error;
   process.exit(result.status ?? 1);
 }
-const selected = args.some((arg) => arg === '--project' || arg.startsWith('--project='));
+const deployed = args[0] === '--project=deployed' || (args[0] === '--project' && args[1] === 'deployed');
+if (deployed) args.splice(0, args[0] === '--project' ? 2 : 1, '--config=playwright.deployed.config.ts');
+const selected = deployed || args.some((arg) => arg === '--project' || arg.startsWith('--project='));
 const result = spawnSync('pnpm', ['--filter', '@gp/e2e', 'exec', 'playwright', 'test',
   ...(selected ? [] : ['--project=smoke']), ...args], { stdio: 'inherit' });
 if (result.error) throw result.error;

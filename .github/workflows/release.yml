@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: gp-production-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+  PORTAL_ORIGIN: https://play.demover.site
+  GAME_ORIGIN_PATTERN: 'https://g-{gameId}.demotevi.space'
+  IMAGE_NAMESPACE: ghcr.io/thapld/game-platform
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      eligible: ${{ steps.fresh.outputs.eligible }}
+    steps:
+      - name: Confirm CI verified the current main commit
+        id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$RELEASE_SHA" ]]; then
+            echo 'eligible=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.fresh.outputs.eligible == 'true'
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Build and publish both images
+        if: steps.fresh.outputs.eligible == 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -f apps/web/Dockerfile --build-arg "PORTAL_ORIGIN=$PORTAL_ORIGIN" \
+            --build-arg "GAME_ORIGIN_PATTERN=$GAME_ORIGIN_PATTERN" -t "$IMAGE_NAMESPACE-web:sha-$RELEASE_SHA" .
+          docker build -f Dockerfile.server -t "$IMAGE_NAMESPACE-server:sha-$RELEASE_SHA" .
+          for image in "$IMAGE_NAMESPACE-web" "$IMAGE_NAMESPACE-server"; do
+            docker push "$image:sha-$RELEASE_SHA"
+          done
+          for image in "$IMAGE_NAMESPACE-web" "$IMAGE_NAMESPACE-server"; do
+            docker tag "$image:sha-$RELEASE_SHA" "$image:latest"
+            docker push "$image:latest"
+          done
+
+  deploy:
+    needs: publish
+    if: needs.publish.outputs.eligible == 'true' && vars.GP_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @gp/e2e exec playwright install --with-deps chromium
+      - name: Deploy the verified commit and smoke test it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ && "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$VPS_USER" == deploy && "$VPS_PORT" =~ ^[0-9]{1,5}$ ]]
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$RELEASE_SHA" ]]; then
+            echo 'A newer commit is on main. Skipping this deployment.'
+            exit 0
+          fi
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          remote() {
+            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+              -o "UserKnownHostsFile=$ssh_dir/known_hosts" -i "$ssh_dir/key" \
+              -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "$@"
+          }
+          stage="/opt/gp/releases/.incoming-$RELEASE_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          release="/opt/gp/releases/$RELEASE_SHA"
+          tar -C infra -cf - deploy.sh docker-compose.prod.yml Caddyfile |
+            remote "mkdir '$stage' && tar -xf - -C '$stage' && if test -d '$release'; then rm -r '$stage'; else mv -T '$stage' '$release'; fi"
+          remote "bash '$release/deploy.sh' '$RELEASE_SHA'"
+          if ! E2E_BASE_URL="$PORTAL_ORIGIN" pnpm e2e --project=deployed; then
+            remote "bash '$release/deploy.sh' --rollback '$RELEASE_SHA'"
+            exit 1
+          fi
