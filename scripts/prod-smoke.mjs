@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 
+const releaseRun = process.argv[2] === '--release';
 const performanceRun = process.argv[2] === '--perf';
 const directory = await mkdtemp(join(tmpdir(), 'gp-prod-smoke-'));
 const port = Number(process.env.GP_SMOKE_PORT ?? 2443);
@@ -13,7 +14,7 @@ const origin = `https://play.local.test:${port}`;
 const gamePattern = `https://g-{gameId}.games.local.test:${port}`;
 const web = 'gp-t6-web:smoke';
 const server = 'gp-t6-server:smoke';
-const envFile = join(directory, 'stack.env');
+const envFile = join(directory, releaseRun ? '.env.production' : 'stack.env');
 const override = join(directory, 'compose.yml');
 const command = ['compose', '--project-name', project, '--env-file', envFile,
   '-f', 'infra/docker-compose.prod.yml', '-f', override];
@@ -25,7 +26,7 @@ function run(executable, args, { capture = false, env = process.env, tolerate = 
   if (!tolerate && (result.error || result.status !== 0)) {
     throw new Error(`${executable} ${args[0] ?? ''} failed (${result.status ?? result.error?.code ?? result.signal})`);
   }
-  return result.stdout?.trim();
+  return capture ? result.stdout?.trim() : result.status;
 }
 const compose = (args, options) => run('docker', [...command, ...args], options);
 const randomSecret = () => randomBytes(24).toString('hex');
@@ -74,9 +75,40 @@ try {
   run('docker', ['build', '-f', 'apps/web/Dockerfile', '-t', web,
     '--build-arg', `PORTAL_ORIGIN=${origin}`, '--build-arg', `GAME_ORIGIN_PATTERN=${gamePattern}`, '.']);
   run('docker', ['build', '-f', 'Dockerfile.server', '-t', server, '.']);
-  compose(['up', '-d', '--wait', '--wait-timeout', '150']);
-  compose(['exec', '-T', 'api', './node_modules/.bin/tsx', 'src/catalog/seed.ts']);
-  compose(['exec', '-T', 'game-edge', './node_modules/.bin/tsx', 'src/seed.ts']);
+  if (releaseRun) {
+    const initial = '1'.repeat(40);
+    const failed = '2'.repeat(40);
+    const replacement = '3'.repeat(40);
+    const deployEnv = { ...process.env, GP_DEPLOY_MODE: 'local', GP_DEPLOY_ROOT: directory, GP_DEPLOY_PROJECT: project,
+      GP_DEPLOY_ORIGIN: origin, GP_DEPLOY_CERT: join(directory, 'origin.pem'), GP_DEPLOY_OVERRIDE: override };
+    const proxy = await readFile('infra/Caddyfile', 'utf8');
+    for (const sha of [initial, failed, replacement]) {
+      const release = join(directory, 'releases', sha);
+      await mkdir(release, { recursive: true });
+      await copyFile('infra/docker-compose.prod.yml', join(release, 'docker-compose.prod.yml'));
+      await writeFile(join(release, 'Caddyfile'), sha === failed ? proxy.replace(
+        'respond @blocked 403', 'respond @blocked 403\n\t\trespond /api/health 503') : proxy);
+      run('docker', ['tag', web, `gp-release-web:sha-${sha}`]);
+      run('docker', ['tag', server, `gp-release-server:sha-${sha}`]);
+    }
+    compose(['up', '-d', 'mailpit']);
+    run('bash', ['infra/deploy.sh', initial], { env: deployEnv });
+    const failedStatus = run('bash', ['infra/deploy.sh', failed], { env: deployEnv, tolerate: true });
+    const releaseState = async () => (await readFile(join(directory, 'release-state'), 'utf8')).trim();
+    if (failedStatus !== 1 || await releaseState() !== initial) {
+      throw new Error('Release smoke failed to retain the first release');
+    }
+    console.log('Release smoke verified first deployment and automatic rollback');
+    run('bash', ['infra/deploy.sh', replacement], { env: deployEnv });
+    if (await releaseState() !== `${replacement}\n${initial}`) throw new Error('Release smoke did not activate the replacement');
+    run('bash', ['infra/deploy.sh', '--rollback', replacement], { env: deployEnv });
+    if (await releaseState() !== `${initial}\n${replacement}`) throw new Error('Release smoke did not restore the original release');
+    console.log('Release smoke verified explicit rollback after a successful health check');
+  } else {
+    compose(['up', '-d', '--wait', '--wait-timeout', '150']);
+    compose(['exec', '-T', 'api', './node_modules/.bin/tsx', 'src/catalog/seed.ts']);
+    compose(['exec', '-T', 'game-edge', './node_modules/.bin/tsx', 'src/seed.ts']);
+  }
   if (!performanceRun) compose(['exec', '-T', '-e', `GP_SMOKE_ADMIN_EMAIL=${adminEmail}`, '-e', `GP_SMOKE_ADMIN_PASSWORD=${adminPassword}`,
     'api', './node_modules/.bin/tsx', '-e', `
       import { randomUUID } from 'node:crypto';

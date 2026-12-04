@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — v1.1 T7
+- Publish web and server images to GHCR after successful push CI on the current main commit.
+- Add VPS bootstrap and SHA-based deployment with health checks and application rollback.
+- Add a public Playwright smoke check and a local Docker rehearsal for both rollback paths.
+
 ## Unreleased — v1.1 Wave 2
 - Restricted new accounts to players aged 13 or older, kept Google and email sign-in, and added localized policies, JSON export, account deletion and versioned Studio consent.
 - Added Studio preview and submission, game lifecycle and featured tools, trending and badges, responsive cover uploads, QA reports, and house ads.
