@@ -1,8 +1,8 @@
 import { GetObjectCommand, HeadObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
 import type { GameStore } from '@gp/hosting';
-import type { devConfig } from './config.js';
+import type { EdgeConfig } from './config.js';
 
-export function s3Client(config: ReturnType<typeof devConfig>) {
+export function s3Client(config: Pick<EdgeConfig, 'endpoint' | 'accessKeyId' | 'secretAccessKey'>) {
   return new S3Client({
     endpoint: config.endpoint,
     forcePathStyle: true,

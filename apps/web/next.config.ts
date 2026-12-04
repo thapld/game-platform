@@ -11,6 +11,17 @@ export default createNextIntlPlugin()({
   devIndicators: false,
   agentRules: false,
   experimental: { agentUpgrade: false },
+  async headers() {
+    // public/sdk/v1.js is rebuilt on every deploy under a stable URL, so caches revalidate quickly.
+    return [{
+      source: '/sdk/:file*',
+      headers: [
+        { key: 'Cache-Control', value: 'public, max-age=300, must-revalidate' },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
+      ],
+    }];
+  },
   async rewrites() {
     return [
       { source: '/api/auth/:path*', destination: `${api}/api/auth/:path*` },

@@ -16,7 +16,6 @@ test('R2 worker serves only manifest-listed build files', async () => {
   const env: Env = {
     GAME_BUILDS: { get, head: async () => ({ size: 4 }) },
     PORTAL_ORIGIN: 'https://portal.example',
-    API_ORIGIN: 'https://api.example',
     SDK_URL: 'https://sdk.example/sdk.js',
     GAME_ORIGIN_PATTERN: 'https://{gameId}.games.example',
   };
@@ -46,7 +45,6 @@ test('R2 worker disables automatic body re-encoding on pre-compressed assets', a
   const env: Env = {
     GAME_BUILDS: { get, head: async () => ({ size: 8 }) },
     PORTAL_ORIGIN: 'https://portal.example',
-    API_ORIGIN: 'https://api.example',
     SDK_URL: 'https://sdk.example/sdk.js',
     GAME_ORIGIN_PATTERN: 'https://{gameId}.games.example',
   };

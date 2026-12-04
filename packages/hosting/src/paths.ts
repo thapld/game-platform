@@ -1,18 +1,10 @@
-export const gameIdPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-export const buildIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
+import { buildIdPattern, gameIdFromOrigin } from './origin.js';
 
-export function gameOriginFor(pattern: string, gameId: string) {
-  if (!gameIdPattern.test(gameId) || !/^https?:\/\/\{gameId\}\.[^{}]+$/.test(pattern)) {
-    throw new Error('Invalid game ID or GAME_ORIGIN_PATTERN');
-  }
-  const origin = pattern.replace('{gameId}', gameId);
-  if (new URL(origin).origin !== origin) throw new Error('Expected a canonical game origin');
-  return origin;
-}
+export { buildIdPattern, gameIdPattern, gameOriginFor } from './origin.js';
 
 export function resolveAsset(url: URL, gameOriginPattern: string) {
-  const gameId = url.hostname.split('.')[0];
-  if (!gameIdPattern.test(gameId) || gameOriginFor(gameOriginPattern, gameId) !== url.origin) return null;
+  const gameId = gameIdFromOrigin(gameOriginPattern, url);
+  if (!gameId) return null;
 
   const [, buildId, ...segments] = url.pathname.split('/');
   if (!buildIdPattern.test(buildId ?? '')) return null;

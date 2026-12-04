@@ -8,7 +8,8 @@ if (!['http:', 'https:'].includes(url.protocol) || portalOrigin !== url.origin) 
   throw new Error('PORTAL_ORIGIN must be an exact HTTP(S) origin');
 }
 
-const outdir = process.env.SDK_E2E_BUILD === '1' ? 'dist/e2e' : 'dist';
+// SDK_OUTDIR lets the portal build its own copy without racing other builds of dist/.
+const outdir = process.env.SDK_OUTDIR || (process.env.SDK_E2E_BUILD === '1' ? 'dist/e2e' : 'dist');
 
 await Promise.all([
   { format: 'iife', outfile: `${outdir}/sdk.js` },

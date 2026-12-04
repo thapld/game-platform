@@ -9,8 +9,8 @@ database.pathname = '/game_platform_e2e';
 export const portalOrigin = 'http://localhost:3100';
 export const gameEdgeEnv = {
   PORTAL_ORIGIN: portalOrigin,
-  GAME_ORIGIN_PATTERN: 'http://{gameId}.games.localhost:8877',
-  SDK_URL: 'http://sample.games.localhost:8877/sdk.js',
+  GAME_ORIGIN_PATTERN: 'http://g-{gameId}.games.localhost:8877',
+  SDK_URL: 'http://g-sample.games.localhost:8877/sdk.js',
   S3_BUCKET: 'game-builds-e2e',
   SDK_E2E_BUILD: '1',
 };
