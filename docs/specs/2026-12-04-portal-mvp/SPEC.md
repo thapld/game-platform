@@ -7,7 +7,7 @@
 Dựng một portal game HTML5 chạy được từ đầu đến cuối và triển khai được lên VPS, cụ thể:
 - Studio upload build client; QA duyệt rồi phát hành.
 - Người chơi tìm game và chơi trong iframe sandbox, có quảng cáo qua SDK.
-- Người chơi đăng nhập (Google, Discord, email), nhận thành tích và XP, lưu game, lưu tiến độ lên cloud, lên bảng xếp hạng.
+- Người chơi đăng nhập (Google, email), nhận thành tích và XP, lưu game, lưu tiến độ lên cloud, lên bảng xếp hạng.
 - Toàn bộ UI theo thiết kế Stitch "Kinetic Play".
 
 ## 2. Codebase Map (hiện tại) & các file rủi ro nhất
@@ -24,14 +24,14 @@ DECISIONS.md                                             quyết định đã ch
 Top 3 file rủi ro nhất (file sẽ tạo mới):
 1. `packages/host-bridge/src/channel.ts:1`: handshake `MessageChannel` và kiểm tra origin. Viết sai ở đây là rò user token hoặc bị giả mạo lệnh.
 2. `apps/worker/src/build/extract.ts:1`: giải nén zip do studio upload. Rủi ro zip-slip, zip bomb, MIME sai, header nén Unity sai.
-3. `packages/hosting/src/headers.ts:1`: tính header phục vụ game (`Content-Encoding`, `application/wasm`, CSP `connect-src`/`frame-ancestors`). Dùng chung cho dev server và Cloudflare Worker production.
+3. `packages/hosting/src/headers.ts:1`: tính header phục vụ game (`Content-Encoding`, `application/wasm`, CSP `connect-src`/`frame-ancestors`). Dùng chung cho game-edge (Node) ở cả dev và prod; sau này nếu chuyển sang Cloudflare Worker thì vẫn dùng lại được.
 
 ## 3. Kiến trúc v1 (tóm tắt)
 ```
 apps/web         Next.js App Router: portal công khai + /studio + /admin, next-intl (en mặc định, vi), Tailwind preset từ Stitch
 apps/api         Fastify + zod + Drizzle; Better Auth; JWKS; REST /v1/*
 apps/worker      BullMQ (Redis): xử lý build, tính số liệu ngày, chia doanh thu
-apps/game-edge   phục vụ file game: dev = Node server đọc MinIO; prod = Cloudflare Worker đọc R2 (logic dùng chung từ packages/hosting)
+apps/game-edge   Node service phục vụ file game từ object storage S3-compatible (RustFS trên VPS), áp header từ packages/hosting; Cloudflare CDN cache phía trước (D16)
 packages/protocol  zod schema cho message SDK↔bridge + type dùng chung
 packages/sdk       Game SDK (window.GPSDK), bundle ESM + IIFE, không có dependency runtime
 packages/host-bridge  chạy trong portal: handshake, ads, banner, auth prompt, settings, gửi event
@@ -40,9 +40,9 @@ packages/db        Drizzle schema tách file theo domain + migrations
 packages/ui-tokens Tailwind preset từ tailwind.config của Stitch
 packages/sample-game  game HTML5 mẫu tích hợp đủ SDK (dùng cho E2E và làm tài liệu)
 plugins/unity      .jslib + C# wrapper + WebGL template
-infra/             docker-compose.dev.yml, docker-compose.prod.yml, Caddyfile, wrangler.toml
+infra/             docker-compose.dev.yml, docker-compose.prod.yml, Caddyfile
 ```
-Domain (cấu hình qua env): `PORTAL_ORIGIN`, `API_ORIGIN`, `GAME_ORIGIN_PATTERN=https://{gameId}.<cdn-domain>`, `SDK_URL`. Khi dev: `http://localhost:3000`, `http://localhost:4000`, `http://{gameId}.games.localhost:8787`.
+Domain (cấu hình qua env, D19–D20): production dùng `PORTAL_ORIGIN=https://play.demover.site`, API ở `/api` cùng host, `SDK_URL=https://play.demover.site/sdk/v1.js`, `GAME_ORIGIN_PATTERN=https://g-{gameId}.demotevi.space`. Khi dev: portal `http://localhost:3000` (Next proxy `/api` sang Fastify `:4000`), game `http://g-{gameId}.games.localhost:8787`. Trên VPS: Caddy dùng Origin Certificate trong `infra/certs/`, route `play.demover.site` (`/api/*` → api, còn lại → web) và `*.demotevi.space` → game-edge.
 
 ### 3.1 Hợp đồng SDK v1 (`window.GPSDK`)
 | Module | API |
@@ -66,7 +66,7 @@ Domain (cấu hình qua env): `PORTAL_ORIGIN`, `API_ORIGIN`, `GAME_ORIGIN_PATTER
 - Header bắt buộc:
   - `.wasm` → `application/wasm`.
   - `.gz`/`.br` → `Content-Encoding` tương ứng, `Content-Type` theo file gốc.
-  - CSP: `frame-ancestors <PORTAL_ORIGIN>`; `connect-src 'self' <API_ORIGIN> <domain backend đã khai báo>`; `script-src 'self' <SDK_URL> 'unsafe-eval' 'wasm-unsafe-eval'` (Unity cần).
+  - CSP: `frame-ancestors <PORTAL_ORIGIN>`; `connect-src 'self' <domain backend đã khai báo>` (SDK gọi API qua bridge, xem mục 9.1); `script-src 'self' <SDK_URL> 'unsafe-eval' 'wasm-unsafe-eval'` (Unity cần).
   - `index.html` cache ngắn; asset `max-age=31536000, immutable`, vì `buildId` thay đổi theo mỗi bản upload.
 
 ### 3.3 Dữ liệu (packages/db, mỗi domain một file)
@@ -108,7 +108,7 @@ Domain (cấu hình qua env): `PORTAL_ORIGIN`, `API_ORIGIN`, `GAME_ORIGIN_PATTER
   - sdk: phát hiện môi trường; giả lập ở chế độ local; mọi module ném lỗi khi `disabled`.
   - hosting: bảng header cho `.wasm`, `.wasm.br`, `.data.gz`, `.js.gz`, `index.html`; CSP sinh từ manifest.
   - worker: zip hợp lệ, zip-slip, zip bomb, thiếu `index.html`, link ngoài, ad SDK lạ.
-  - api: auth (Google/Discord dùng mock, email); JWT do API ký xác thực được bằng JWKS, sai `aud` thì từ chối; giới hạn cloud data; điểm leaderboard ngoài min/max thì từ chối; thành tích không cộng XP hai lần; công thức lên cấp; chia doanh thu 50/50 và 100%.
+  - api: auth (Google dùng mock, email); JWT do API ký xác thực được bằng JWKS, sai `aud` thì từ chối; giới hạn cloud data; điểm leaderboard ngoài min/max thì từ chối; thành tích không cộng XP hai lần; công thức lên cấp; chia doanh thu 50/50 và 100%.
   - E2E: (a) khách vào trang chủ → tìm game → chơi → preroll mock → event SDK được ghi; (b) đăng ký email → mở khóa thành tích trong sample-game → hồ sơ hiện XP; (c) studio upload zip → QA chơi preview → duyệt → game xuất hiện trên portal; (d) cloud save còn sau khi reload; (e) gửi điểm leaderboard; (f) đổi EN/VI và dark mode.
 - Live browser: **có** (D12), dùng Playwright headless trong CI; báo cáo so ảnh do người duyệt xem.
 
@@ -128,13 +128,13 @@ Chế độ đề xuất: **tuần tự bằng `neon-slice`** cho S0–S3 (nền
 
 | Slice | Nội dung | Owns | MUST NOT TOUCH | DONE WHEN |
 |---|---|---|---|---|
-| **S0 Foundation** | pnpm + Turborepo, tsconfig/eslint, docker-compose dev (postgres, redis, minio, mailpit), CI, `packages/ui-tokens` (preset từ Stitch), khung `apps/web` (layout rail 240px + bottom nav mobile, next-intl en/vi, dark mode), khung `apps/api` (health, Drizzle, migrate), Playwright + `pnpm visual` | gốc repo, `infra/`, `packages/ui-tokens`, `packages/db` (khung), `apps/web` (khung), `apps/api` (khung), `e2e/` (khung) | `design/stitch/**` | `pnpm check` xanh; `pnpm e2e` chạy test smoke trang chủ trống; `pnpm visual` sinh được báo cáo |
-| **S1 Hosting & SDK core** | `packages/protocol`, `packages/sdk` (core, game, ad, settings, local mode), `packages/host-bridge` (channel, AdProvider mock/h5/house, cooldown), `packages/hosting`, `apps/game-edge` (dev Node + Worker prod), `packages/sample-game` | các thư mục trên | `apps/web/app/**` ngoài trang `/dev/player` | Unit test Risk 1 và bảng header xanh; trang `/dev/player` chạy sample-game qua game-edge; E2E thấy preroll mock và event |
+| **S0 Foundation** | pnpm + Turborepo, tsconfig/eslint, docker-compose dev (postgres, redis, rustfs, mailpit), CI, `packages/ui-tokens` (preset từ Stitch), khung `apps/web` (layout rail 240px + bottom nav mobile, next-intl en/vi, dark mode), khung `apps/api` (health, Drizzle, migrate), Playwright + `pnpm visual` | gốc repo, `infra/`, `packages/ui-tokens`, `packages/db` (khung), `apps/web` (khung), `apps/api` (khung), `e2e/` (khung) | `design/stitch/**` | `pnpm check` xanh; `pnpm e2e` chạy test smoke trang chủ trống; `pnpm visual` sinh được báo cáo |
+| **S1 Hosting & SDK core** | `packages/protocol`, `packages/sdk` (core, game, ad, settings, local mode), `packages/host-bridge` (channel, AdProvider mock/h5/house, cooldown), `packages/hosting`, `apps/game-edge` (Node, dùng cho cả dev và prod), `packages/sample-game` | các thư mục trên | `apps/web/app/**` ngoài trang `/dev/player` | Unit test Risk 1 và bảng header xanh; trang `/dev/player` chạy sample-game qua game-edge; E2E thấy preroll mock và event |
 | **S2 Catalog & portal công khai** | API catalog/search (FTS + unaccent + pg_trgm), seed theo dữ liệu Stitch, các trang Trang chủ, Khám phá/Tìm kiếm, Trang game (player + bridge, overlay quảng cáo theo D7, phím điều khiển, game tương tự, chơi ngẫu nhiên), SEO (ISR, sitemap, JSON-LD, hreflang) | `apps/api/src/catalog`, `packages/db/src/schema/catalog.ts`, `apps/web/app/[locale]/(portal)/**` | packages SDK/bridge (chỉ dùng) | E2E (a) xanh; `pnpm visual` cho home, browse, game, ad-overlay đạt ngưỡng |
-| **S3 Auth & user module** | Better Auth (Google, Discord, email + xác minh qua mailpit + quên mật khẩu), các trang Đăng nhập/Đăng ký/Quên mật khẩu, JWKS + ký token game, SDK `user` + `showAuthPrompt` qua bridge, vai trò | `apps/api/src/auth`, `packages/db/src/schema/auth.ts`, `apps/web/app/[locale]/(auth)/**`, `packages/sdk/src/user*`, `packages/host-bridge/src/auth*` | catalog | Test API phần auth/JWT xanh; E2E đăng ký → đăng nhập; visual cho login |
+| **S3 Auth & user module** | Better Auth (Google, email + xác minh + quên mật khẩu; dev/E2E gửi mail qua mailpit, staging/prod qua SMTP trong `.env`), ẩn nút Discord của thiết kế, các trang Đăng nhập/Đăng ký/Quên mật khẩu, JWKS + ký token game, SDK `user` + `showAuthPrompt` qua bridge, vai trò | `apps/api/src/auth`, `packages/db/src/schema/auth.ts`, `apps/web/app/[locale]/(auth)/**`, `packages/sdk/src/user*`, `packages/host-bridge/src/auth*` | catalog | Test API phần auth/JWT xanh; E2E đăng ký → đăng nhập; visual cho login |
 | **Wave A (song song)** | **S4 Studio**: tạo studio + duyệt studio, metadata game (en/vi, controls, domain backend, khai báo thành tích và leaderboard), upload presigned → BullMQ xử lý build → manifest; dashboard Studio. **S5 Admin QA**: hàng đợi, kết quả check, nút mở preview, log check lúc chạy, ghi chú, duyệt (publish `liveBuildId`) hoặc yêu cầu sửa | S4: `apps/api/src/studio`, `apps/worker/src/build`, `packages/db/src/schema/studio.ts`, `apps/web/app/[locale]/studio/**`. S5: `apps/api/src/qa`, `apps/web/app/[locale]/admin/**` | S4 và S5 không sửa thư mục của nhau; S5 chỉ đọc schema studio | E2E (c) xanh; test zip độc hại xanh; visual cho studio, admin-qa |
 | **Wave B (song song)** | **S6 Player**: thành tích SDK + XP/cấp, hồ sơ, đã lưu, thích/đánh giá, chơi gần đây (từ `play_sessions`), "đang chơi" (Redis). **S7 Data & Leaderboard & Banner**: module `data`, `leaderboard` (API + SDK + tab trên trang game, `TODO(design)`), `banner` (bridge dựng banner theo D7/Risk 8). **S8 Analytics & Revenue**: endpoint nhận event, partition, tổng hợp ngày, số liệu dashboard studio, import CSV doanh thu, link ref, phân bổ 50/50 hoặc 100%. **S9 Unity plugin** | S6: `apps/api/src/player`, `schema/player.ts`, `apps/web/app/[locale]/(portal)/profile/**`, `packages/sdk/src/achievements*`. S7: `apps/api/src/{data,leaderboard}`, `schema/leaderboard.ts`, `packages/sdk/src/{data,leaderboard,banner}*`, `packages/host-bridge/src/banner*`. S8: `apps/api/src/events`, `apps/worker/src/{stats,revenue}`, `schema/events.ts`. S9: `plugins/unity/**` | Không sửa thư mục của slice khác; cần sửa trang game thì nhờ S7 làm tab leaderboard, S6 làm nút thích/lưu ở các component riêng | E2E (b), (d), (e) xanh; test API tương ứng xanh; visual cho profile; test JS glue của Unity xanh và chủ dự án xác nhận build WebGL mẫu chạy được |
-| **S10 Hardening & Deploy** | `docker-compose.prod.yml` + Caddy, deploy Worker game-edge lên R2, script backup Postgres, CMP (Google Privacy & messaging), rate limit, header bảo mật cho portal, runbook | `infra/**`, `apps/game-edge/wrangler.toml`, `README.md` | logic nghiệp vụ | Deploy thử lên VPS staging; toàn bộ `pnpm e2e` xanh khi chạy với staging URL |
+| **S10 Hardening & Deploy** | `docker-compose.prod.yml` + Caddy, RustFS + game-edge sau Cloudflare (cache rule cho domain CDN game, wildcard DNS), script backup Postgres, CMP (Google Privacy & messaging), rate limit, header bảo mật cho portal, runbook | `infra/**`, `README.md` | logic nghiệp vụ | Deploy thử lên VPS staging; toàn bộ `pnpm e2e` xanh khi chạy với staging URL |
 
 ### Command Runbook
 - Từng slice tuần tự: `Use neon-slice to execute Slice S0 from docs/specs/2026-12-04-portal-mvp/SPEC.md.` (lặp lại cho S1, S2, S3, S10)
@@ -145,6 +145,31 @@ Chế độ đề xuất: **tuần tự bằng `neon-slice`** cho S0–S3 (nền
 - Kẹt sau 2 lần fix giống nhau: `/boost Fix <bug> at <file:line>; repro: <repro>; verify with pnpm check`. Sau 3 vòng review/fix thì dừng và quay lại `neon-plan`.
 - Ship: `Use neon-ship to filter temporary files, update docs, and open a Draft PR.` Sau đó merge: `Use neon-merge to merge into main, sync local, and clean up the worktree.`
 
-## 9. Việc chủ dự án cần chuẩn bị (không chặn S0–S2)
+## 9. Bổ sung sau rà soát (2026-12-04): mặc định đề xuất, chờ duyệt cùng spec
+Các điểm còn thiếu khi đối chiếu spec với yêu cầu gốc, tài liệu kiến trúc và thiết kế. Mỗi điểm ghi kèm slice phụ trách.
+1. **Đường gọi API của SDK (S1, S3):** **mọi** lệnh SDK (data, leaderboard, achievements, events) đều đi qua host-bridge, và bridge gọi API bằng session của portal. Game không bao giờ giữ cookie hay session; nó chỉ nhận JWT khi gọi `getUserToken()` để gửi về backend riêng của studio. Vì vậy CSP `connect-src` của game **không cần `API_ORIGIN`** (sửa lại mục 3.2).
+2. **SDK user (S3):** thêm `showAccountLinkPrompt()` và `removeAuthListener()` cho studio đã có sẵn hệ thống tài khoản riêng (docs/research mục 8.2). Thêm `settings.disableChat` để tương thích với CrazyGames.
+3. **Studio tự xem trước (S4):** upload xong → check tự động → **studio được chơi thử bản preview** (cùng player và bridge, gắn nhãn "Preview", quảng cáo dùng `mock`), xem kết quả check → bấm "Gửi duyệt". Đây là tương đương Preview của CrazyGames và cũng là công cụ QA local còn thiếu trong yêu cầu gốc.
+4. **Vòng đời game (S4, S5):** game đã phát hành vẫn chạy `liveBuildId` cũ trong lúc bản mới chờ duyệt. Admin có thể **rollback** về build trước và **gỡ (delist)** hoặc bật lại game.
+5. **Biên tập trang chủ (S2, S5):** trang chủ có hero "Đang hot", "Tiêu điểm hôm nay", badge HOT/MỚI và mục "Thịnh hành". v1 làm như sau:
+   - Admin chọn hero và tiêu điểm trong `/admin/featured`.
+   - **Thịnh hành** xếp theo số lượt chơi 7 ngày, có trọng số giảm dần.
+   - **MỚI** gắn cho game phát hành chưa quá 14 ngày (giống Poki).
+   - **HOT** gắn cho top 10% lượt chơi 24 giờ.
+6. **Ảnh bìa và thumbnail (S4):** studio upload ảnh bìa (≥ 1280×720) và thumbnail. Worker dùng `sharp` sinh ảnh WebP/AVIF ở nhiều kích thước rồi lưu vào object storage. Portal dùng loader `next/image` trỏ tới CDN.
+7. **Lỗi game và tỉ lệ tải (S1, S8):** SDK bắt `window.onerror`/`unhandledrejection` rồi gửi event `error` (có giới hạn tần suất). "Tỉ lệ tải thành công" và "thời gian khởi chạy" trên dashboard Studio tính từ `loadingStart/Stop` cùng event lỗi.
+8. **Người chơi báo lỗi game (S6):** thêm nút "Báo lỗi" trên trang game, báo cáo đổ vào hàng đợi của Admin QA.
+9. **Pháp lý cho thị trường toàn cầu (S3, S10):**
+   - Các trang Điều khoản, Quyền riêng tư, Cookie.
+   - Nút **xóa tài khoản** và **xuất dữ liệu** theo GDPR.
+   - Studio phải đồng ý **thỏa thuận phát hành**, kèm điều khoản độc quyền trên web như D4, khi tạo studio.
+   - Người dưới 13 tuổi không được tạo tài khoản; chưa làm chế độ trẻ em.
+10. **House ads (S5):** admin tạo quảng cáo nội bộ (ảnh, tiêu đề, link tới một game trên portal) để hiển thị khi Google không có quảng cáo (D7).
+11. **Quan sát hệ thống (S10):** log JSON (pino), theo dõi lỗi (Sentry SDK trỏ tới GlitchTip tự host hoặc Sentry cloud), uptime check, **synthetic check mỗi giờ** mở ngẫu nhiên game đang live (docs/research mục 4.2).
+12. **Hiệu năng (S2, S10):** budget cho trang chủ và trang game trên mobile: LCP ≤ 2,5s, JS khởi tạo ≤ 200KB gzip, SDK ≤ 15KB gzip. Đo bằng Lighthouse CI trong `pnpm e2e`.
+13. **Cookie và CORS (S0, S3):** API nằm cùng host với portal ở `/api` (D19), nên không cần CORS. Cookie session `HttpOnly; Secure; SameSite=Lax`, **chỉ gắn với host** (không đặt `Domain=.demover.site`, để không lộ sang các dịch vụ khác trên cùng domain). Khi dev dùng proxy `/api` của Next.
+14. **CI/CD (S10):** GitHub Actions build image, đẩy lên GHCR, rồi deploy qua SSH bằng `docker compose pull && up -d` có bước migrate.
+
+## 10. Việc chủ dự án cần chuẩn bị (không chặn S0–S2)
 - Bổ sung trên Stitch (trước khi làm S4/S6/S7): màn Đăng ký và Quên mật khẩu, upload wizard và trang chi tiết game của Studio, trang Tài liệu SDK, vị trí banner, tab leaderboard. Sửa nhãn "55%" ở dashboard Studio theo D4.
-- OAuth app cho Google và Discord, SMTP gửi mail, tài khoản Cloudflare (R2, Workers), VPS, đăng ký AdSense H5 Games.
+- ~~OAuth Google, SMTP~~ (đã có, lưu trong `.env`). Còn lại: thêm redirect URI cho Google OAuth, tài khoản Cloudflare gói Free (chỉ DNS + CDN) + 2 domain (portal và CDN game), VPS, đăng ký AdSense H5 Games khi portal đã live.

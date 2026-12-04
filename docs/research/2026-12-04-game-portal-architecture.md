@@ -197,6 +197,8 @@ Công cụ: pnpm + Turborepo, Vitest/Playwright (E2E chạy game mẫu trong ifr
 
 ## 6. Lộ trình MVP
 
+> **Đã được thay thế:** phạm vi v1 thực tế nằm trong `docs/specs/2026-12-04-portal-mvp/SPEC.md` (D8 kéo một phần pha 2 lên v1). Các pha dưới đây chỉ còn để tham khảo.
+
 **Pha 1: Chơi được và có quảng cáo**
 - Portal: catalog, category, search, trang game, SEO (ISR, sitemap, JSON-LD).
 - Hosting: upload zip → validator → R2 với header chuẩn (gồm Unity) → URL preview.
