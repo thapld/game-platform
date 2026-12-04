@@ -317,3 +317,38 @@ test('account purge deletes only accounts past their 30-day retention period', a
     await close();
   }
 });
+
+test('catalog trends weight recent plays and assign hot and new badges', async () => {
+  const { db, close } = connectDatabase(dbUrl);
+  const { TransactionRollbackError } = await import('drizzle-orm');
+  const { ensureEventsPartition } = await import('@gp/db/events');
+  const { refreshCatalogTrends } = await import('../src/stats/trending.js');
+  const now = new Date('2025-12-04T12:00:00Z');
+  const recent = new Date('2025-12-04T06:00:00Z');
+  const older = new Date('2025-11-29T12:00:00Z');
+  const [categoryId, hot, fresh] = [randomUUID(), randomUUID(), randomUUID()];
+  try {
+    await ensureEventsPartition(db, '2025-12-04');
+    await ensureEventsPartition(db, '2025-11-29');
+    await assert.rejects(db.transaction(async (tx) => {
+      const name = { en: 'Trend test', vi: 'Kiểm tra xu hướng' };
+      await tx.insert(categories).values({ id: categoryId, name });
+      await tx.insert(games).values([hot, fresh].map((id) => ({
+        id, slug: id, title: name, description: name, categoryId, studioId: 'trend-studio', coverUrl: '',
+        status: 'published' as const, firstPublishedAt: recent,
+      })));
+      await tx.insert(events).values([
+        { id: randomUUID(), gameId: hot, eventType: 'gameplayStart', occurredAt: recent, eventDate: '2025-12-04' },
+        { id: randomUUID(), gameId: fresh, eventType: 'gameplayStart', occurredAt: older, eventDate: '2025-11-29' },
+      ]);
+      await refreshCatalogTrends(tx, now);
+      const result = await tx.select({ id: games.id, badge: games.badge, score: games.trendingScore }).from(games)
+        .where(inArray(games.id, [hot, fresh]));
+      assert.deepEqual(result.find(({ id }) => id === hot), { id: hot, badge: 'hot', score: 7 });
+      assert.deepEqual(result.find(({ id }) => id === fresh), { id: fresh, badge: 'new', score: 2 });
+      tx.rollback();
+    }), TransactionRollbackError);
+  } finally {
+    await close();
+  }
+});

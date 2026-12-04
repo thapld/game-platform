@@ -1,6 +1,8 @@
 import type { connectDatabase } from '@gp/db';
 import { users } from '@gp/db/auth';
+import { gameReports } from '@gp/db/catalog';
 import { dailyGameStats, ensureEventsPartition, events, toUtcDateString } from '@gp/db/events';
+import { refreshCatalogTrends } from './trending.js';
 import { Worker } from 'bullmq';
 import { and, eq, inArray, lte, notInArray, sql } from 'drizzle-orm';
 
@@ -108,6 +110,7 @@ export function yesterdayUtcDateString(now = new Date()): string {
 export function createStatsWorker({ db, redisUrl, queuePrefix }: StatsWorkerOptions) {
   const worker = new Worker<{ date?: string }>('daily-stats', async (job) => {
     const now = new Date();
+    if (job.name === 'catalog-trends') return refreshCatalogTrends(db, now);
     if (job.name === 'purge-accounts') {
       const cutoff = new Date(now.getTime() - 30 * 86_400_000);
       return db.transaction(async (tx) => {
@@ -116,6 +119,7 @@ export function createStatsWorker({ db, redisUrl, queuePrefix }: StatsWorkerOpti
         const ids = candidates.map(({ id }) => id);
         if (ids.length) {
           await tx.delete(events).where(inArray(events.userId, ids));
+          await tx.delete(gameReports).where(inArray(gameReports.userId, ids));
           await tx.delete(users).where(inArray(users.id, ids));
         }
         return { purged: ids.length };

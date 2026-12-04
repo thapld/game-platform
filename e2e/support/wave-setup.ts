@@ -17,10 +17,11 @@ export default async function setupWave() {
     level: extra?.level ?? 1, xp: extra?.xp ?? 0,
   });
   const visualStudio = makeUser('studio', 'studio', 'Studio Kinetic');
+  const admin = makeUser('admin', 'admin', 'Catalog Admin');
   const reviewer = makeUser('qa', 'qa', 'Lan Anh');
   const author = makeUser('author', 'player', 'Wave A developer');
   const profilePlayer = makeUser('profile', 'player', 'Minh Khoa', { username: `minhkhoa_${run}`, level: 14, xp: 2480 });
-  const people = [visualStudio, reviewer, author, profilePlayer];
+  const people = [visualStudio, reviewer, author, profilePlayer, admin];
   const studioId = randomUUID();
   const releaseSlug = `wave-a-target-${run}`;
   const studioName = `Wave A Studio ${run}`;
@@ -91,6 +92,7 @@ export default async function setupWave() {
   process.env.GP_WAVE_FIXTURES = JSON.stringify({
     studio: { email: visualStudio.email, password: visualStudio.password },
     qa: { email: reviewer.email, password: reviewer.password },
+    admin: { email: admin.email, password: admin.password },
     author: { email: author.email, password: author.password },
     profile: { email: profilePlayer.email, password: profilePlayer.password },
     releaseSlug, studioName,

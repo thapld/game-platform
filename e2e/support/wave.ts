@@ -12,7 +12,7 @@ export function waveFixtures() {
   const value = process.env.GP_WAVE_FIXTURES;
   if (!value) throw new Error('Wave A fixtures were not prepared');
   return JSON.parse(value) as {
-    studio: Credentials; qa: Credentials; author: Credentials; profile: Credentials;
+    studio: Credentials; qa: Credentials; admin: Credentials; author: Credentials; profile: Credentials;
     releaseSlug: string; studioName: string;
   };
 }

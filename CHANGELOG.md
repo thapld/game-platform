@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — v1.1 Wave 2
+- Restricted new accounts to players aged 13 or older, kept Google and email sign-in, and added localized policies, JSON export, account deletion and versioned Studio consent.
+- Added Studio preview and submission, game lifecycle and featured tools, trending and badges, responsive cover uploads, QA reports, and house ads.
+- Switched protocol schemas to Zod Mini and added a gzip budget test for both browser SDK formats.
+
 ## Unreleased — v1.1 Wave 1
 - Added isolated game origins, a production game-edge server, and a stable portal URL for the browser SDK.
 - Switched local and CI storage to RustFS and streamed Studio ZIP uploads through the API.

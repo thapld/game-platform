@@ -10,6 +10,8 @@ test('Studio uploads a game via UI, QA plays and publishes it, and the portal li
   const fixture = waveFixtures();
   const qaContext = await browser.newContext({ baseURL: portalOrigin });
   const qa = await qaContext.newPage();
+  const adminContext = await browser.newContext({ baseURL: portalOrigin });
+  const admin = await adminContext.newPage();
   const zipDir = await mkdtemp(join(tmpdir(), 'gp-wave-a-ui-'));
   try {
     await loginFixture(page.request, fixture.author);
@@ -46,8 +48,15 @@ test('Studio uploads a game via UI, QA plays and publishes it, and the portal li
     await page.getByTestId('build-version').fill('1.0.0');
     await page.getByTestId('build-file').setInputFiles(zipPath);
     await page.getByTestId('submit-build').click();
-    await expect(page.getByRole('status')).toContainText('Build submitted.');
-    await expect(page.getByText('In QA')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('status')).toContainText('Build uploaded.');
+    await expect(page.getByRole('button', { name: 'Send for review' })).toBeDisabled({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Play preview' }).click();
+    const studioPreview = page.frameLocator('iframe[title="Studio build preview"]');
+    await expect(studioPreview.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+    await studioPreview.getByRole('button', { name: 'Start game' }).click();
+    await page.getByRole('button', { name: 'Send for review' }).click();
+    await expect(page.getByText('In QA')).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Build sent for review.');
 
     await qa.goto('/admin');
     await qa.getByRole('button', { name: new RegExp(title) }).click();
@@ -64,8 +73,49 @@ test('Studio uploads a game via UI, QA plays and publishes it, and the portal li
     await expect(page.getByRole('link', { name: title })).toBeVisible();
     await page.getByRole('link', { name: title }).click();
     await expect(page.getByRole('button', { name: 'Start playing' })).toBeVisible();
+
+    const report = `Controller input stops responding ${fixture.releaseSlug}`;
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    await page.getByLabel('Describe the problem').fill(report);
+    await page.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByText('Report sent.')).toBeVisible();
+    await qa.goto('/admin/reports');
+    const queued = qa.locator('article').filter({ hasText: report });
+    await expect(queued).toBeVisible();
+    await queued.getByRole('button', { name: 'Resolve report' }).click();
+    await expect(queued).toHaveCount(0);
+
+    await loginFixture(admin.request, fixture.admin);
+    const result = await admin.request.get('/api/qa/admin/games');
+    const { games } = await result.json() as { games: Array<{ id: string; slug: string; featuredRank: number | null; status: string }> };
+    const release = games.find((game) => game.slug === fixture.releaseSlug)!;
+    const original = games.filter((game) => game.featuredRank !== null && game.status === 'published')
+      .sort((a, b) => a.featuredRank! - b.featuredRank!).map(({ id }) => id);
+    try {
+      await admin.goto('/admin/featured');
+      await admin.getByLabel('Hero game').selectOption(release.id);
+      await admin.getByRole('button', { name: 'Save featured games' }).click();
+      await expect(admin.getByText('Changes saved.')).toBeVisible();
+      const featured = await admin.request.get('/api/qa/admin/games');
+      expect((await featured.json()).games).toContainEqual(expect.objectContaining({ id: release.id, featuredRank: 0 }));
+
+      await admin.goto('/admin/house-ads');
+      await admin.getByRole('button', { name: 'New house ad' }).click();
+      await admin.getByLabel('Game', { exact: true }).selectOption(release.id);
+      await admin.getByLabel('Title (EN)').fill('Play the new release');
+      await admin.getByLabel('Title (VI)').fill('Chơi bản mới');
+      await admin.getByLabel('Image URL').fill('/catalog-art/d04d2a8ab61e.jpg');
+      await admin.getByRole('button', { name: 'Save ad' }).click();
+      await expect(admin.getByText('Play the new release')).toBeVisible();
+      const creative = await page.request.get('/api/catalog/house-ad');
+      expect(await creative.json()).toMatchObject({ ad: { title: { en: 'Play the new release' }, slug: fixture.releaseSlug } });
+    } finally {
+      const reset = await admin.request.put('/api/qa/admin/featured', { headers: { origin: portalOrigin }, data: { gameIds: original } });
+      expect(reset.ok()).toBe(true);
+    }
   } finally {
     await rm(zipDir, { recursive: true, force: true });
     await qaContext.close();
+    await adminContext.close();
   }
 });

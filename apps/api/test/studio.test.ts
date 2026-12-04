@@ -223,6 +223,8 @@ test('build uploads stream into S3 storage, enforce size and type, remove partia
   try {
     await s3.send(new CreateBucketCommand({ Bucket: bucket }));
     await app.register(studioRoutes);
+    const { catalogRoutes } = await import('../src/catalog/routes.js');
+    await app.register(catalogRoutes);
     await db.insert(users).values([owner, outsider].map((id) => ({ id, name: id, username: id, email: `${id}@example.com` })));
     await db.insert(studios).values({ id: studioId, name: 'Submit Studio', refCode: `ref-${token}`, status: 'approved' });
     await db.insert(studioMembers).values({ studioId, userId: owner });
@@ -319,6 +321,24 @@ test('build uploads stream into S3 storage, enforce size and type, remove partia
 
     const dashboard = await app.inject({ url: '/api/studio', headers: { authorization: owner } });
     expect(dashboard.json().builds.map((b: { id: string }) => b.id)).toEqual([build.id]);
+
+    const { default: sharp } = await import('sharp');
+    const image = await sharp({ create: { width: 1280, height: 720, channels: 3, background: '#126d7f' } }).png().toBuffer();
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'cover.png');
+    const upload = new Response(form);
+    const response = await app.inject({
+      method: 'POST', url: `/api/studio/games/${gameId}/cover`,
+      payload: Buffer.from(await upload.arrayBuffer()),
+      headers: { 'content-type': upload.headers.get('content-type')!, origin, authorization: owner },
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    const { coverVariants } = response.json();
+    for (const width of [320, 640, 1280]) {
+      const cover = await app.inject(coverVariants[width]);
+      expect(cover.headers['content-type']).toBe('image/webp');
+      expect(await sharp(cover.rawPayload).metadata()).toMatchObject({ width, format: 'webp' });
+    }
   } finally {
     vi.unstubAllEnvs();
     await app.close();

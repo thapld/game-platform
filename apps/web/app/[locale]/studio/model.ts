@@ -15,9 +15,10 @@ export type Game = {
 };
 export type Build = {
   id: string; gameId: string; version: string; size: number;
-  status: 'pending_upload' | 'uploaded' | 'checking' | 'in_review' | 'changes_requested' | 'approved' | 'rejected';
+  status: 'pending_upload' | 'uploaded' | 'checking' | 'ready_for_review' | 'in_review' | 'changes_requested' | 'approved' | 'rejected';
   checks: { id: string; passed: boolean; detail?: string }[];
   reviewNotes: string | null;
+  studioTestedAt: string | null;
 };
 export type Dashboard = { studios: Studio[]; games: Game[]; builds: Build[]; categories: Category[]; maxBuildBytes: number; agreementVersion: string };
 export const panel = 'rounded-lg bg-light-surface-container-lowest p-4 shadow-sm dark:bg-dark-surface-container-lowest md:p-6';

@@ -1,5 +1,6 @@
+import { users } from './auth.js';
 import { sql } from 'drizzle-orm';
-import { customType, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, customType, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 export type LocalizedText = { en: string; vi: string };
 export type GameControl = { keys: string; label: LocalizedText; mobile?: boolean };
@@ -23,6 +24,9 @@ export const games = pgTable('games', {
   tags: jsonb().$type<LocalizedText[]>().notNull().default([]),
   controls: jsonb().$type<GameControl[]>().notNull().default([]),
   coverUrl: text('cover_url').notNull(),
+  coverVariants: jsonb('cover_variants').$type<Record<320 | 640 | 1280, string>>(),
+  firstPublishedAt: timestamp('first_published_at', { withTimezone: true }),
+  trendingScore: integer('trending_score').notNull().default(0),
   status: catalogStatus().notNull().default('draft'),
   liveBuildId: text('live_build_id'),
   studioId: text('studio_id').notNull(),
@@ -45,11 +49,30 @@ export const games = pgTable('games', {
 export const catalogGameColumns = {
   id: games.id, slug: games.slug, title: games.title, shortTitle: games.shortTitle,
   description: games.description, categoryId: games.categoryId, tags: games.tags, controls: games.controls,
-  coverUrl: games.coverUrl, liveBuildId: games.liveBuildId, studioName: games.studioName,
+  coverUrl: games.coverUrl, coverVariants: games.coverVariants, firstPublishedAt: games.firstPublishedAt,
+  trendingScore: games.trendingScore, liveBuildId: games.liveBuildId, studioName: games.studioName,
   featuredRank: games.featuredRank, catalogRank: games.catalogRank, playerCount: games.playerCount,
   rating: games.rating, badge: games.badge, updatedAt: games.updatedAt,
 };
-export type CatalogGame = Omit<typeof games.$inferSelect, 'status' | 'studioId' | 'searchTitle' | 'searchDocument' | 'updatedAt'> & { updatedAt: string };
+export type CatalogGame = Omit<typeof games.$inferSelect, 'status' | 'studioId' | 'searchTitle' | 'searchDocument' | 'updatedAt' | 'firstPublishedAt'> & { updatedAt: string; firstPublishedAt: string | null };
 export type CatalogCategory = typeof categories.$inferSelect;
 export type CatalogPage = { games: CatalogGame[]; categories: CatalogCategory[]; total: number };
 export type CatalogDetail = { game: CatalogGame; related: CatalogGame[]; category: CatalogCategory };
+
+export const gameReports = pgTable('game_reports', {
+  id: text().primaryKey(),
+  gameId: text('game_id').notNull().references(() => games.id, { onDelete: 'cascade' }),
+  userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+  detail: text().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+}, (table) => [index('game_reports_queue_idx').on(table.resolvedAt, table.createdAt)]);
+
+export const houseAds = pgTable('house_ads', {
+  id: text().primaryKey(),
+  gameId: text('game_id').notNull().references(() => games.id, { onDelete: 'cascade' }),
+  title: jsonb().$type<LocalizedText>().notNull(),
+  imageUrl: text('image_url').notNull(),
+  enabled: boolean().notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

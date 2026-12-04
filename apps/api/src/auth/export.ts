@@ -1,5 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { accounts, sessions, userConsents, users } from '@gp/db/auth';
+import { gameReports } from '@gp/db/catalog';
 import { events } from '@gp/db/events';
 import { cloudData, scores } from '@gp/db/leaderboard';
 import { achievementsUser, favorites, likes, playSessions, ratings } from '@gp/db/player';
@@ -12,7 +13,7 @@ export async function exportAccount(db: FastifyInstance['db'], id: string) {
     if (!profile) return null;
     const [
       signInMethods, sessionHistory, consents, savedData, leaderboardScores, achievements,
-      favoriteGames, likedGames, gameRatings, gamesPlayed, gameEvents, studios, agreements,
+      favoriteGames, likedGames, gameRatings, gamesPlayed, gameEvents, studios, agreements, reports,
     ] = await Promise.all([
       tx.select({ provider: accounts.providerId, createdAt: accounts.createdAt }).from(accounts).where(eq(accounts.userId, id)),
       tx.select({
@@ -30,10 +31,11 @@ export async function exportAccount(db: FastifyInstance['db'], id: string) {
       tx.select().from(events).where(eq(events.userId, id)),
       tx.select().from(studioMembers).where(eq(studioMembers.userId, id)),
       tx.select().from(studioAgreements).where(eq(studioAgreements.acceptedBy, id)),
+      tx.select().from(gameReports).where(eq(gameReports.userId, id)),
     ]);
     return {
       profile, signInMethods, sessionHistory, consents, savedData, leaderboardScores, achievements,
-      favoriteGames, likedGames, gameRatings, gamesPlayed, gameEvents, studios, agreements,
+      favoriteGames, likedGames, gameRatings, gamesPlayed, gameEvents, studios, agreements, reports,
     };
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }

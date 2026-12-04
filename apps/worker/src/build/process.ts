@@ -26,7 +26,7 @@ export function createBuildWorker({ db, s3, bucket, sdkUrl, maxBytes, redisUrl, 
     const [build] = await db.update(builds).set({ status: 'checking', updatedAt: new Date() })
       .where(and(eq(builds.id, id), inArray(builds.status, ['uploaded', 'checking']))).returning();
     if (!build) return;
-    const finish = async (status: 'rejected' | 'in_review', checks: typeof build.checks) => {
+    const finish = async (status: 'rejected' | 'ready_for_review', checks: typeof build.checks) => {
       await db.update(builds).set({ status, checks, updatedAt: new Date() })
         .where(and(eq(builds.id, id), eq(builds.status, 'checking')));
     };
@@ -66,7 +66,7 @@ export function createBuildWorker({ db, s3, bucket, sdkUrl, maxBytes, redisUrl, 
       await s3.send(new PutObjectCommand({
         Bucket: bucket, Key: prefix + '__manifest.json', Body: JSON.stringify(manifest), ContentType: 'application/json',
       }));
-      await finish('in_review', checks);
+      await finish('ready_for_review', checks);
     } catch (error) {
       if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
         await finish('rejected', [{ id: 'processing', passed: false, detail: 'Build processing failed after retries. Submit a new version.' }]);

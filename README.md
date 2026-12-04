@@ -36,7 +36,7 @@ Development uses mock ads. For an approved staging site, set `CATALOG_AD_PROVIDE
 
 ## Player accounts
 
-Go to `/register`, then open the verification link in Mailpit at `http://localhost:8025`. Sign in at `/login`, manage the session at `/account`, or request a reset from the sign-in screen. Vietnamese versions use the `/vi` prefix.
+Go to `/register`, then open the verification link in Mailpit at `http://localhost:8025`. Sign in at `/login`, manage the session at `/account`, or request a reset from the sign-in screen. Vietnamese versions use the `/vi` prefix. New accounts require confirmation that the player is at least 13. From `/account`, players can download their data as JSON or request deletion. A deletion request revokes sessions immediately, and the worker removes the account after 30 days.
 
 Configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to enable OAuth. Register `<PORTAL_ORIGIN>/api/auth/callback/google` as the callback URL. Production requires an HTTPS `PORTAL_ORIGIN`, a shared `BETTER_AUTH_SECRET` and `GAME_JWT_PRIVATE_KEY`, and an SMTP service that delivers verification and password-reset email. Set `API_ORIGIN` when building the portal so its auth rewrites target the API. `AUTH_TRUSTED_PROXIES` defaults to `loopback,uniquelocal` for Next.js/Caddy hops; set it to the deployed forwarding proxy IPs or CIDRs (including CDN/edge ranges) so auth and event rate limiting use client addresses.
 
@@ -48,7 +48,7 @@ The portal serves the browser SDK at `/sdk/v1.js`. Game builds load from separat
 
 ## Studio and QA
 
-A verified user can request a studio at `/studio`. A user with the `qa` or `admin` role grants studio access from `/admin`. The studio can then create game metadata and submit a ZIP containing the HTML5 build. Build checks run in the BullMQ worker started by `pnpm dev`. The review queue shows the results and lets QA play a private preview before publishing.
+A verified user can request a studio at `/studio` after accepting the publishing agreement. A user with the `qa` or `admin` role grants studio access from `/admin`. The studio can then create game metadata and submit a ZIP containing the HTML5 build. Build checks run in the BullMQ worker started by `pnpm dev`. After the automatic checks pass, the studio plays the private preview and submits the build for review. QA plays its own preview before publishing. Admins curate featured games and manage rollback or delisting at `/admin/featured`, and manage fallback creatives at `/admin/house-ads`. The QA report queue is at `/admin/reports`.
 
 The API and build worker use the same Redis `REDIS_URL`, optional `BUILD_QUEUE_PREFIX`, and S3 bucket credentials. Set a shared `GAME_PREVIEW_SECRET` of at least 32 characters on the API and game-edge server in production. Preview URLs expire after 15 minutes and use a different origin for every build. Keep game assets relative to the build entry point so they load under the preview and published paths.
 

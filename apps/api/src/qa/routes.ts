@@ -7,6 +7,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { hasRole } from '../auth/routes.js';
+import { registerCuration } from './curation.js';
 import { InvalidBuildManifest, publicationStorage } from './storage.js';
 
 const studioIdParams = z.object({ id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/) });
@@ -33,6 +34,9 @@ export async function qaRoutes(app: FastifyInstance) {
     reply.header('Cache-Control', 'private, no-store');
     const user = await app.portalUser(request.headers);
     if (!user) return reply.code(401).send({ error: 'Sign in required' });
+    if (request.routeOptions.url?.startsWith('/api/qa/admin/') && !hasRole(user, ['admin'])) {
+      return reply.code(403).send({ error: 'Admin role required' });
+    }
     if (!hasRole(user, ['qa', 'admin'])) return reply.code(403).send({ error: 'QA role required' });
     if (request.method !== 'GET' && request.method !== 'HEAD' && request.headers.origin !== app.portalOrigin) {
       return reply.code(403).send({ error: 'Invalid origin' });
@@ -49,6 +53,8 @@ export async function qaRoutes(app: FastifyInstance) {
     request.log.error({ err: error }, 'QA request failed');
     return reply.code(500).send({ error: 'QA request failed' });
   });
+
+  registerCuration(app);
 
   app.get('/api/qa/studios', async () => ({
     studios: await app.db.select({
@@ -143,7 +149,7 @@ export async function qaRoutes(app: FastifyInstance) {
           throw new ReviewError(409, 'Required QA checks are incomplete');
         }
 
-        await tx.select({ id: games.id }).from(games).where(eq(games.id, build.gameId)).for('no key update');
+        const [game] = await tx.select().from(games).where(eq(games.id, build.gameId)).for('no key update');
         try {
           await storage.publish(build.gameId, build.id);
         } catch (error) {
@@ -151,11 +157,14 @@ export async function qaRoutes(app: FastifyInstance) {
           request.log.error({ err: error }, 'Build storage publication failed');
           throw new ReviewError(502, 'Build storage publication failed');
         }
-        await tx.update(games).set({ status: 'published', liveBuildId: id, updatedAt: now }).where(eq(games.id, build.gameId));
+        await tx.update(games).set({
+          status: game.status === 'archived' ? 'archived' : 'published', liveBuildId: id,
+          firstPublishedAt: game.firstPublishedAt ?? now, updatedAt: now,
+        }).where(eq(games.id, build.gameId));
       }
 
       const reviewNotes = notes ?? build.reviewNotes;
-      await tx.update(builds).set({ status, reviewNotes, updatedAt: now }).where(eq(builds.id, id));
+      await tx.update(builds).set({ status, reviewNotes, updatedAt: now, ...(status === 'approved' && { publishedAt: now }) }).where(eq(builds.id, id));
       return { id, status, reviewNotes };
     });
   });

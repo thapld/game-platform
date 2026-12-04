@@ -139,3 +139,36 @@ export function h5AdProvider({
     },
   };
 }
+
+export interface HouseCreative {
+  title: { en: string; vi: string };
+  imageUrl: string;
+  slug: string;
+}
+
+export function portalHouseAdProvider(
+  render: (placement: Placement, signal: AbortSignal, creative: HouseCreative) => Promise<boolean>,
+  request = fetch,
+): AdProvider {
+  return {
+    async show(placement, started, signal) {
+      if (signal.aborted) return 'other';
+      try {
+        const response = await request('/api/catalog/house-ad', {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(4_000)]),
+          cache: 'no-store',
+        });
+        if (!response.ok) return 'unfilled';
+        const { ad } = await response.json() as { ad: HouseCreative | null };
+        if (signal.aborted) return 'other';
+        if (!ad || !/^[a-z0-9][a-z0-9-]{0,127}$/.test(ad.slug)
+          || typeof ad.title?.en !== 'string' || typeof ad.title.vi !== 'string'
+          || typeof ad.imageUrl !== 'string') return 'unfilled';
+        started();
+        return await render(placement, signal, ad) ? undefined : 'other';
+      } catch {
+        return signal.aborted ? 'other' : 'unfilled';
+      }
+    },
+  };
+}
