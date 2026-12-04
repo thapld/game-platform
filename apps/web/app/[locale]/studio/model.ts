@@ -19,7 +19,7 @@ export type Build = {
   checks: { id: string; passed: boolean; detail?: string }[];
   reviewNotes: string | null;
 };
-export type Dashboard = { studios: Studio[]; games: Game[]; builds: Build[]; categories: Category[]; maxBuildBytes: number };
+export type Dashboard = { studios: Studio[]; games: Game[]; builds: Build[]; categories: Category[]; maxBuildBytes: number; agreementVersion: string };
 export const panel = 'rounded-lg bg-light-surface-container-lowest p-4 shadow-sm dark:bg-dark-surface-container-lowest md:p-6';
 export const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-light-primary px-4 py-2 text-label-md text-light-on-primary disabled:opacity-60 dark:bg-dark-primary dark:text-dark-on-primary';
 export const secondary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-light-secondary-container px-3 py-2 text-label-md text-light-on-secondary-container disabled:opacity-60 dark:bg-dark-secondary-container dark:text-dark-on-secondary-container';

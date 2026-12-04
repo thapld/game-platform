@@ -8,7 +8,6 @@ import { authCopy } from './copy';
 import { postAuth, readPortalAccount, signalAuthChange, type PortalAccount } from './session';
 
 type Mode = 'login' | 'register' | 'forgot-password' | 'reset-password' | 'account';
-type Provider = 'google' | 'discord';
 const field = 'w-full rounded-md bg-light-surface-container-low px-3.5 py-2.5 text-body-md dark:bg-dark-surface-container';
 const submit = 'w-full rounded-md bg-light-primary px-5 py-2.5 text-label-lg text-white shadow-sm disabled:opacity-60 dark:bg-dark-primary dark:text-dark-on-primary lg:py-3';
 const textLink = 'font-semibold text-light-primary hover:underline dark:text-dark-primary';
@@ -44,7 +43,9 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [providers, setProviders] = useState<Partial<Record<Provider, boolean>>>({});
+  const [providers, setProviders] = useState<{ google?: boolean }>({});
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [confirmDeletion, setConfirmDeletion] = useState(false);
   const [account, setAccount] = useState<PortalAccount | null>();
   const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
   const router = useRouter();
@@ -54,12 +55,13 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
   const forgot = mode === 'forgot-password';
   const reset = mode === 'reset-password';
   const accountPage = mode === 'account';
+  const vi = locale === 'vi';
   const token = params.get('token');
   const newSession = params.get('auth') === '1';
 
   useEffect(() => {
     const controller = new AbortController();
-    if (login) {
+    if (login || register) {
       void fetch('/api/player-auth/providers', { signal: controller.signal, cache: 'no-store' })
         .then((response) => response.ok ? response.json() : {}).then(setProviders).catch(() => undefined);
     }
@@ -70,7 +72,7 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
       }).catch(() => { if (!controller.signal.aborted) setAccount(null); });
     }
     return () => controller.abort();
-  }, [login, accountPage, newSession]);
+  }, [login, register, accountPage, newSession]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,7 +93,7 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
         signalAuthChange();
         router.push(`${prefix}/account`);
       } else if (register) {
-        const result = await postAuth('sign-up/email', { email, password, name: String(input.get('name') ?? ''), callbackURL: `${prefix}/login?verified=1` });
+        const result = await postAuth('sign-up/email', { email, password, name: String(input.get('name') ?? ''), ageConfirmed, callbackURL: `${prefix}/login?verified=1` });
         if (result.ok) setNotice(copy.verifyNotice);
         else setError(result.status === 429 ? copy.rateLimited : copy.error);
       } else if (forgot) {
@@ -112,22 +114,22 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
     }
   }
 
-  async function social(provider: Provider) {
-    if (!providers[provider]) {
+  async function social() {
+    if (!providers.google) {
       setError(copy.oauthUnavailable);
       return;
     }
-    if (busy) return;
+    if (busy || (register && !ageConfirmed)) return;
     setBusy(true);
     setError('');
     try {
       const result = await postAuth('sign-in/social', {
-        provider, callbackURL: `${prefix}/account?auth=1`, errorCallbackURL: `${prefix}/login?error=oauth`, disableRedirect: true,
+        provider: 'google',
+        ...(register && { requestSignUp: true, additionalData: { ageConfirmed } }), callbackURL: `${prefix}/account?auth=1`, errorCallbackURL: `${prefix}/login?error=oauth`, disableRedirect: true,
       });
       if (!result.ok || typeof result.data.url !== 'string') throw new Error('Could not start OAuth');
       const url = new URL(result.data.url);
-      const expectedHost = provider === 'google' ? 'accounts.google.com' : 'discord.com';
-      if (url.protocol !== 'https:' || url.hostname !== expectedHost) throw new Error('Unexpected OAuth provider URL');
+      if (url.protocol !== 'https:' || url.hostname !== 'accounts.google.com') throw new Error('Unexpected OAuth provider URL');
       location.assign(url.href);
     } catch {
       setError(copy.error);
@@ -140,6 +142,24 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
     setBusy(true);
     try {
       if (!(await postAuth('sign-out', {})).ok) throw new Error('Could not sign out');
+      signalAuthChange();
+      router.replace(`${prefix}/login`);
+    } catch {
+      setError(copy.error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteAccount() {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/player-auth/delete', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }),
+      });
+      if (!response.ok) throw new Error('Could not delete account');
+      await postAuth('sign-out', {}).catch(() => undefined);
       signalAuthChange();
       router.replace(`${prefix}/login`);
     } catch {
@@ -165,15 +185,10 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
         {login && <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant lg:text-body-md"><span className="lg:hidden">{copy.shortSubtitle}</span><span className="hidden lg:inline">{copy.subtitle}</span></p>}
       </div>
       {login && <>
-        <div className="grid grid-cols-2 gap-2.5 lg:gap-3">
-          {(['google', 'discord'] as const).map((provider) => (
-            <button type="button" key={provider} disabled={busy} onClick={() => void social(provider)}
-              className="flex items-center justify-center gap-2 rounded-md bg-light-surface-container-low py-2.5 text-label-md dark:bg-dark-surface-container">
-              {provider === 'google' ? <CircleUserRound size={16} aria-hidden /> : <Gamepad2 size={16} aria-hidden />}
-              {provider === 'google' ? 'Google' : 'Discord'}
-            </button>
-          ))}
-        </div>
+        <button type="button" disabled={busy} onClick={() => void social()}
+          className="flex items-center justify-center gap-2 rounded-md bg-light-surface-container-low py-2.5 text-label-md dark:bg-dark-surface-container">
+          <CircleUserRound size={16} aria-hidden /> Google
+        </button>
         <div className="hidden items-center gap-3 text-label-sm lg:flex"><span className="h-px flex-1 bg-light-outline-variant" />{copy.emailDivider}<span className="h-px flex-1 bg-light-outline-variant" /></div>
       </>}
       {status && <p role="status" className="rounded-md bg-light-secondary-container p-3 text-body-sm dark:bg-dark-secondary-container">{status}</p>}
@@ -183,7 +198,21 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
           <div className="flex flex-col gap-4 text-center">
             <strong>{account.name}</strong><span>{account.email}</span>
             <Link href="/profile" className={textLink}>{locale === 'vi' ? 'Hồ sơ & Thành tích' : 'Profile & Achievements'}</Link>
+            <a href="/api/player-auth/export" className={textLink}>{vi ? 'Xuất dữ liệu JSON' : 'Export JSON data'}</a>
             <button type="button" className={submit} disabled={busy} onClick={() => void signOut()}>{copy.signOut}</button>
+            {confirmDeletion ? (
+              <div className="grid gap-2 rounded-md bg-light-surface-container-low p-3 dark:bg-dark-surface-container">
+                <p>{vi ? 'Bạn sẽ bị đăng xuất ngay. Tài khoản sẽ bị xóa vĩnh viễn sau 30 ngày.' : 'You will be signed out immediately. Your account will be permanently deleted after 30 days.'}</p>
+                <button type="button" disabled={busy} className="text-light-error dark:text-dark-error" onClick={() => void deleteAccount()}>
+                  {vi ? 'Xác nhận xóa tài khoản' : 'Confirm account deletion'}
+                </button>
+                <button type="button" disabled={busy} className={textLink} onClick={() => setConfirmDeletion(false)}>{copy.cancel}</button>
+              </div>
+            ) : (
+              <button type="button" disabled={busy} className="text-light-error dark:text-dark-error" onClick={() => setConfirmDeletion(true)}>
+                {vi ? 'Xóa tài khoản' : 'Delete account'}
+              </button>
+            )}
           </div>
         ) : <p className="text-center"><Link className={textLink} href="/login">{copy.signInRequired}</Link></p>
       ) : (
@@ -203,8 +232,27 @@ export function AuthScreen({ locale, mode, brand }: { locale: string; mode: Mode
               </button>
             </div>
           </div>}
+          {register && (
+            <label className="flex items-center gap-2 text-label-md">
+              <input type="checkbox" name="ageConfirmed" value="true" required checked={ageConfirmed}
+                onChange={(event) => setAgeConfirmed(event.currentTarget.checked)} />
+              {copy.ageConfirmation}
+            </label>
+          )}
           <button type="submit" className={submit} disabled={!hydrated || busy || (reset && !token)}>{login ? copy.login : register ? copy.registerSubmit : forgot ? copy.send : copy.reset}</button>
+          {register && providers.google && (
+            <button type="button" disabled={!ageConfirmed || busy} onClick={() => void social()} className={textLink}>
+              {copy.googleSignUp}
+            </button>
+          )}
         </form>
+      )}
+      {(accountPage || register) && (
+        <nav aria-label={vi ? 'Thông tin pháp lý' : 'Legal information'} className="flex flex-wrap justify-center gap-3 text-label-sm underline">
+          <Link href="/terms">{vi ? 'Điều khoản' : 'Terms'}</Link>
+          <Link href="/privacy">{vi ? 'Quyền riêng tư' : 'Privacy'}</Link>
+          <Link href="/cookies">{vi ? 'Cookie' : 'Cookies'}</Link>
+        </nav>
       )}
     </AuthFrame>
   );

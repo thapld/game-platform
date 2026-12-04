@@ -1,6 +1,6 @@
 # SPEC v1.1: Đồng bộ code với D13–D21, vá mục 9 của SPEC v1, deploy lên VPS
 
-> Trạng thái: **CHỜ DUYỆT**. Nền là code của PR #1 (S0–S9, commit `b59b771`). Đọc kèm `DECISIONS.md` (D13–D28), `AGENTS.md`, SPEC v1 (`docs/specs/2026-12-04-portal-mvp/SPEC.md`).
+> Trạng thái: **Đã duyệt Wave 1 và Wave 2**. Nền là code của PR #1 (S0–S9, commit `b59b771`). Đọc kèm `DECISIONS.md` (D13–D28), `AGENTS.md`, SPEC v1 (`docs/specs/2026-12-04-portal-mvp/SPEC.md`).
 
 ## 1. Goal
 Portal chạy thật tại `https://play.demover.site`, game chạy tại `https://g-<id>.demotevi.space` trên VPS `103.121.89.182` bằng Docker Compose sau Cloudflare. Code phải khớp các quyết định D13–D21, có đủ 14 điểm của mục 9 SPEC v1, và mỗi lần merge vào `main` được deploy tự động: GitHub Actions → GHCR → SSH.
@@ -79,6 +79,8 @@ web, api, worker, game-edge ─► postgres:16, redis:7, rustfs:1.0.7 (mạng n�
   - Phụ trợ: `apps/web/app/[locale]/(portal)/copy.ts` (chữ en/vi của hộp thoại liên kết tài khoản), `apps/web/package.json` (vitest, script `sync-sdk`), `apps/api/package.json` (`@aws-sdk/lib-storage`, `@fastify/multipart`), `packages/sample-game/README.md` và `plugins/unity/README.md` (URL `g-sample`, RustFS).
   - Đi kèm các mục trên: `apps/api/src/events/**` (T5: ingest `error`/`launch`, analytics), `packages/hosting/src/index.ts` (export), `apps/web/app/[locale]/studio/{dashboard.tsx,model.ts}` (T2: tiến độ upload), test của từng package (`apps/*/test/**`, `packages/*/test/**`), `pnpm-lock.yaml` (chỉ qua `pnpm install`).
   - Sửa lỗi khi tích hợp: `packages/db/src/schema/events.ts` `ensureEventsPartition` khóa `users`, `games` trước khi tạo partition (deadlock 40P01 với lệnh xóa user/game); `apps/web/next.config.ts` `proxyClientMaxBodySize` theo `MAX_BUILD_MB` (rewrite của Next cắt body ở 10MB).
+
+- **Bổ sung khi làm T3:** `packages/db/src/studio-agreement.ts` dùng chung phiên bản thỏa thuận cho API và trang pháp lý. Studio ghi chấp thuận ngay khi tạo, cùng giao dịch với studio và thành viên. Worker lên lịch xóa tài khoản qua hàng đợi stats. Google đăng ký qua trang đăng ký sau khi xác nhận tuổi; tài khoản Google đã có tiếp tục dùng trang đăng nhập.
 
 ## 6. Risks (cao → thấp)
 1. **VPS dùng chung và hệ điều hành đã EOL** (D28). Cổng 80/443 thuộc Caddy của `saltline`; CentOS 7 kernel 3.10; firewalld đang bật. Giảm thiểu: chỉ publish 2443 và đi qua Origin Rule (đã tạo và kiểm tra là được phép trên gói Free); Caddy lọc IP Cloudflare; script bootstrap kiểm tra cổng 2443 có mở/được NAT bởi Docker; mọi lệnh thay đổi VPS phải xin phép (AGENTS.md); **không động vào stack khác**; ghi chú cân nhắc chuyển lên OS còn được hỗ trợ.

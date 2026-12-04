@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./catalog": "./src/schema/catalog.ts",
     "./auth": "./src/schema/auth.ts",
+    "./studio-agreement": "./src/studio-agreement.ts",
     "./studio": "./src/schema/studio.ts",
     "./player": "./src/schema/player.ts",
     "./leaderboard": "./src/schema/leaderboard.ts",

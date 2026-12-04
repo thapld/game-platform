@@ -24,6 +24,13 @@ export const studioMembers = pgTable('studio_members', {
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
 }, (table) => [primaryKey({ columns: [table.studioId, table.userId] }), index('studio_members_user_idx').on(table.userId)]);
 
+export const studioAgreements = pgTable('studio_agreements', {
+  studioId: text('studio_id').notNull().references(() => studios.id, { onDelete: 'cascade' }),
+  version: text().notNull(),
+  acceptedBy: text('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+  acceptedAt: timestampNow('accepted_at'),
+}, (table) => [primaryKey({ columns: [table.studioId, table.version] })]);
+
 export const builds = pgTable('builds', {
   id: text().primaryKey(),
   gameId: text('game_id').notNull().references(() => games.id, { onDelete: 'cascade' }),

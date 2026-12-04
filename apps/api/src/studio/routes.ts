@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { catalogGameColumns, categories, games } from '@gp/db/catalog';
-import { builds, gameBackendDomains, studioGameDefinitions, studioMembers, studios } from '@gp/db/studio';
+import { builds, gameBackendDomains, studioGameDefinitions, studioMembers, studios, studioAgreements } from '@gp/db/studio';
+import { STUDIO_AGREEMENT_VERSION } from '@gp/db/studio-agreement';
 import multipart from '@fastify/multipart';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -113,16 +114,17 @@ export async function studioRoutes(app: FastifyInstance) {
       .where(inArray(games.studioId, approved)).orderBy(desc(games.updatedAt)) : [];
     const buildRows = gameRows.length ? await db.select().from(builds)
       .where(inArray(builds.gameId, gameRows.map(({ id }) => id))).orderBy(desc(builds.createdAt)) : [];
-    return { studios: studioRows, games: gameRows, builds: buildRows, categories: categoryRows, maxBuildBytes: buildLimit() };
+    return { studios: studioRows, games: gameRows, builds: buildRows, categories: categoryRows, maxBuildBytes: buildLimit(), agreementVersion: STUDIO_AGREEMENT_VERSION };
   });
 
   app.post('/api/studio', async (request, reply) => {
-    const { name } = parse(studioInput, request.body);
+    const { name, agreementVersion } = parse(studioInput, request.body);
     const user = users.get(request)!;
     const id = randomUUID();
     const studio = await db.transaction(async (tx) => {
       const [row] = await tx.insert(studios).values({ id, name, refCode: randomUUID().replaceAll('-', '') }).returning();
       await tx.insert(studioMembers).values({ studioId: id, userId: user.id });
+      await tx.insert(studioAgreements).values({ studioId: id, acceptedBy: user.id, version: agreementVersion });
       return row;
     });
     return reply.code(201).send({ studio });

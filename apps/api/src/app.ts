@@ -34,7 +34,7 @@ export function buildApp({ auth }: { auth?: AuthOverrides } = {}) {
 
   const authConfig = configureAuth(db, auth);
   app.decorate('db', db);
-  app.decorate('portalUser', createPortalSession(authConfig.auth));
+  app.decorate('portalUser', createPortalSession(authConfig.auth, db));
   app.decorate('portalOrigin', authConfig.portalOrigin);
   app.addHook('onClose', close);
   app.get('/health', async () => ({ status: 'ok' }));

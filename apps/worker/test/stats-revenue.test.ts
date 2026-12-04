@@ -289,3 +289,31 @@ test('allocateRevenue distributes CSV revenue proportionally with 50/50 portal v
     await close();
   }
 });
+
+test('account purge deletes only accounts past their 30-day retention period', async () => {
+  const { db, close } = connectDatabase(dbUrl);
+  const [expired, recent, active] = [randomUUID(), randomUUID(), randomUUID()];
+  const prefix = `gp-purge-test-${expired}`;
+  const runtime = createStatsWorker({ db, redisUrl, queuePrefix: prefix });
+  const queue = new Queue('daily-stats', { prefix, connection: { url: redisUrl, maxRetriesPerRequest: 1 } });
+  try {
+    await db.insert(users).values([expired, recent, active].map((id, index) => ({
+      id, username: id, name: id, email: `${id}@example.test`,
+      deletedAt: index === 0 ? new Date(Date.now() - 31 * 86_400_000) : index === 1 ? new Date() : null,
+    })));
+    const completed = new Promise<void>((resolve, reject) => {
+      runtime.worker.once('completed', () => resolve());
+      runtime.worker.once('failed', (_job, error) => reject(error));
+    });
+    await queue.add('purge-accounts', {});
+    await completed;
+    const existing = await db.select({ id: users.id }).from(users).where(inArray(users.id, [expired, recent, active]));
+    assert.deepEqual(existing.map(({ id }) => id).sort(), [recent, active].sort());
+  } finally {
+    await runtime.worker.close();
+    await queue.obliterate({ force: true });
+    await queue.close();
+    await db.delete(users).where(inArray(users.id, [expired, recent, active]));
+    await close();
+  }
+});

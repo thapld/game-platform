@@ -135,9 +135,11 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
 
   function createStudio(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = String(new FormData(event.currentTarget).get('name'));
+    const input = new FormData(event.currentTarget);
+    const name = String(input.get('name'));
+    const agreementVersion = input.get('agreementVersion');
     void action(async () => {
-      const { studio } = await studioRequest<{ studio: Studio }>('', 'POST', { name });
+      const { studio } = await studioRequest<{ studio: Studio }>('', 'POST', { name, agreementVersion });
       setStudioId(studio.id);
       setCreatingStudio(false);
       await reload();
@@ -247,6 +249,11 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
         <p className={muted}>{t('Once approved, you can add games and submit builds for review.', 'Sau khi được duyệt, bạn có thể thêm trò chơi và gửi bản dựng để kiểm duyệt.')}</p>
         <label className="grid gap-1 text-label-md">{t('Studio name', 'Tên studio')}
           <input data-testid="studio-name" name="name" className={field} maxLength={100} required />
+        </label>
+        <p><Link href="/studio-agreement" target="_blank" className="underline">{t('Publishing agreement', 'Thỏa thuận phát hành')}</Link></p>
+        <label className="flex items-center gap-2 text-label-md">
+          <input type="checkbox" name="agreementVersion" value={data.agreementVersion} required />
+          {t('I accept the publishing agreement', 'Tôi đồng ý với thỏa thuận phát hành')}
         </label>
         <div className="flex flex-wrap gap-2">
           <button data-testid="create-studio" className={primary} disabled={busy}>{t('Create studio', 'Tạo studio')}</button>

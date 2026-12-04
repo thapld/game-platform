@@ -1,7 +1,8 @@
 import type { connectDatabase } from '@gp/db';
+import { users } from '@gp/db/auth';
 import { dailyGameStats, ensureEventsPartition, events, toUtcDateString } from '@gp/db/events';
 import { Worker } from 'bullmq';
-import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, lte, notInArray, sql } from 'drizzle-orm';
 
 type Database = ReturnType<typeof connectDatabase>['db'];
 
@@ -107,6 +108,19 @@ export function yesterdayUtcDateString(now = new Date()): string {
 export function createStatsWorker({ db, redisUrl, queuePrefix }: StatsWorkerOptions) {
   const worker = new Worker<{ date?: string }>('daily-stats', async (job) => {
     const now = new Date();
+    if (job.name === 'purge-accounts') {
+      const cutoff = new Date(now.getTime() - 30 * 86_400_000);
+      return db.transaction(async (tx) => {
+        const candidates = await tx.select({ id: users.id }).from(users).where(lte(users.deletedAt, cutoff))
+          .orderBy(users.id).for('update');
+        const ids = candidates.map(({ id }) => id);
+        if (ids.length) {
+          await tx.delete(events).where(inArray(events.userId, ids));
+          await tx.delete(users).where(inArray(users.id, ids));
+        }
+        return { purged: ids.length };
+      });
+    }
     const targetDate = job.data?.date ?? yesterdayUtcDateString(now);
     await ensureEventsPartition(db, targetDate);
     for (let offset = 0; offset <= 7; offset += 1) {

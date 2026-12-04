@@ -62,7 +62,7 @@ test('studio approval and membership guard game management and build uploads', a
   const { connectDatabase, databaseUrl } = await import('@gp/db');
   const { categories, games } = await import('@gp/db/catalog');
   const { users } = await import('@gp/db/auth');
-  const { studios } = await import('@gp/db/studio');
+  const { studioAgreements, studios } = await import('@gp/db/studio');
   const { eq, inArray } = await import('drizzle-orm');
   const { studioRoutes } = await import('../src/studio/routes.js');
   const { db, close } = connectDatabase(databaseUrl());
@@ -100,10 +100,14 @@ test('studio approval and membership guard game management and build uploads', a
     expect(zeroState.statusCode).toBe(200);
     expect(zeroState.json()).toMatchObject({ studios: [], games: [], builds: [] });
 
-    const created = await app.inject({ method: 'POST', url: '/api/studio', headers, payload: { name: 'Mobile Games' } });
+    const requestStudio = { method: 'POST', url: '/api/studio', headers, payload: { name: 'Mobile Games' } } as const;
+    expect((await app.inject(requestStudio)).statusCode).toBe(400);
+    const created = await app.inject({ ...requestStudio, payload: { ...requestStudio.payload, agreementVersion: '2026-12-04' } });
     expect(created.statusCode).toBe(201);
     studioId = created.json().studio.id as string;
     expect(created.json().studio.status).toBe('pending');
+    expect(await db.select().from(studioAgreements).where(eq(studioAgreements.studioId, studioId)))
+      .toMatchObject([{ acceptedBy: owner, version: '2026-12-04', acceptedAt: expect.any(Date) }]);
     const createGame = { method: 'POST', url: `/api/studio/${studioId}/games`, headers, payload: { ...metadata, slug } } as const;
     expect((await app.inject(createGame)).statusCode).toBe(403);
     await db.update(studios).set({ status: 'approved' }).where(eq(studios.id, studioId));

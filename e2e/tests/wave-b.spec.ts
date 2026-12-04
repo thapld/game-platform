@@ -78,6 +78,7 @@ test('signed-in player unlocks achievements, persists cloud save, submits leader
     await page.getByLabel('Display name').fill('Wave B Player');
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('checkbox', { name: 'I am at least 13 years old' }).check();
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page.getByRole('status')).toContainText('Check your email');
 

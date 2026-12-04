@@ -13,8 +13,15 @@ export const users = pgTable('users', {
   level: integer().notNull().default(1),
   xp: integer().notNull().default(0),
   role: userRole().notNull().default('player'),
+  deletedAt: time('deleted_at'),
   createdAt: time('created_at').notNull().defaultNow(),
   updatedAt: time('updated_at').notNull().defaultNow(),
+}, (table) => [index('users_deleted_at_idx').on(table.deletedAt)]);
+
+export const userConsents = pgTable('user_consents', {
+  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  kind: text().notNull(),
+  acceptedAt: time('accepted_at').notNull().defaultNow(),
 });
 
 export const sessions = pgTable('sessions', {

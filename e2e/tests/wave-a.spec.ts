@@ -17,6 +17,7 @@ test('Studio uploads a game via UI, QA plays and publishes it, and the portal li
 
     await page.goto('/studio');
     await page.getByTestId('studio-name').fill(fixture.studioName);
+    await page.getByRole('checkbox', { name: 'I accept the publishing agreement' }).check();
     await page.getByTestId('create-studio').click();
     await expect(page.getByText('Studio approval pending.')).toBeVisible();
 

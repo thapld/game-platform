@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
-import { authSchema, userRole } from '@gp/db/auth';
+import { authSchema, userConsents, userRole, users } from '@gp/db/auth';
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { smtpMail, type SendAuthMail } from './mail.js';
 
@@ -31,9 +33,11 @@ export function configureAuth(db: FastifyInstance['db'], overrides: AuthOverride
   if (production && (!secret || secret.length < 32)) throw new Error('Set BETTER_AUTH_SECRET for production');
 
   const mail = overrides.mail ?? smtpMail();
-  const socialProviders = overrides.socialProviders ?? {
-    google: credentials('GOOGLE'),
-    discord: credentials('DISCORD'),
+  const google = overrides.socialProviders ? overrides.socialProviders.google : credentials('GOOGLE');
+  const socialProviders: BetterAuthOptions['socialProviders'] = {
+    google: typeof google === 'function'
+      ? async () => ({ ...await google(), disableImplicitSignUp: true })
+      : google && { ...google, disableImplicitSignUp: true },
   };
 
   async function send(kind: 'verify' | 'reset', to: string, url: string) {
@@ -50,6 +54,18 @@ export function configureAuth(db: FastifyInstance['db'], overrides: AuthOverride
     trustedOrigins: [portalOrigin],
     database: drizzleAdapter(db, { provider: 'pg', schema: authSchema, transaction: true }),
     socialProviders,
+    hooks: {
+      before: createAuthMiddleware(async ({ path, body }) => {
+        const emailSignUp = path === '/sign-up/email';
+        const googleSignUp = path === '/sign-in/social' && body?.requestSignUp === true;
+        const confirmed = emailSignUp
+          ? body?.ageConfirmed === true || body?.ageConfirmed === 'true'
+          : body?.additionalData?.ageConfirmed === true;
+        if ((emailSignUp || googleSignUp) && !confirmed) {
+          throw new APIError('BAD_REQUEST', { code: 'AGE_CONFIRMATION_REQUIRED', message: 'Confirm that you are at least 13 years old' });
+        }
+      }),
+    },
     account: { accountLinking: { enabled: false } },
     user: {
       additionalFields: {
@@ -65,6 +81,17 @@ export function configureAuth(db: FastifyInstance['db'], overrides: AuthOverride
           async before(user) {
             const stem = user.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 22);
             return { data: { ...user, username: `${stem || 'player'}-${randomUUID().slice(0, 12)}` } };
+          },
+          async after(user) {
+            await db.insert(userConsents).values({ userId: user.id, kind: 'age-13' }).onConflictDoNothing();
+          },
+        },
+      },
+      session: {
+        create: {
+          async before(session) {
+            const [user] = await db.select({ deletedAt: users.deletedAt }).from(users).where(eq(users.id, session.userId));
+            if (!user || user.deletedAt) throw new APIError('FORBIDDEN', { message: 'Account unavailable' });
           },
         },
       },
@@ -86,7 +113,7 @@ export function configureAuth(db: FastifyInstance['db'], overrides: AuthOverride
     advanced: { useSecureCookies: portal.protocol === 'https:', ipAddress: { ipAddressHeaders: ['x-gp-client-ip'] } },
     rateLimit: { enabled: true },
   });
-  return { auth, portalOrigin, providers: { google: Boolean(socialProviders.google), discord: Boolean(socialProviders.discord) } };
+  return { auth, portalOrigin, providers: { google: Boolean(socialProviders.google) } };
 }
 
 export type AuthInstance = ReturnType<typeof configureAuth>['auth'];
