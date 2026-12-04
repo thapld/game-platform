@@ -1,5 +1,6 @@
 import type { CatalogGame, CatalogCategory } from '@gp/db/catalog';
 import { Link } from '../../../i18n/navigation';
+import { coverImage } from './cover-image';
 import { catalogCopy, formatPlayers, type Locale } from './copy';
 
 export const portalContent = 'mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 py-4 lg:gap-6 lg:p-6';
@@ -13,7 +14,7 @@ export function GameCard({ game, locale, category, browse = false, compact = fal
   return (
     <Link href={`/game/${game.slug}`} aria-label={game.title[locale]} className={`${surfaceCard} group flex min-w-0 flex-col gap-1.5 p-2 lg:gap-2 lg:p-3 ${className}`}>
       <div className="relative aspect-video overflow-hidden rounded-md bg-light-surface-container-high dark:bg-dark-surface-container-high">
-        {game.coverUrl ? <img src={game.coverUrl} srcSet={game.coverVariants ? Object.entries(game.coverVariants).map(([width, url]) => `${url} ${width}w`).join(', ') : undefined} sizes="(max-width: 767px) 50vw, 25vw" alt="" className="h-full w-full object-cover transition-transform duration-state-change group-hover:scale-105" /> : <span className="p-2 text-body-sm">{game.title[locale]}</span>}
+        {game.coverUrl ? <img {...coverImage(game, "(max-width: 767px) 50vw, 25vw")} loading="lazy" fetchPriority="low" alt="" className="h-full w-full object-cover transition-transform duration-state-change group-hover:scale-105" /> : <span className="p-2 text-body-sm">{game.title[locale]}</span>}
         {game.badge && !compact && (
           <span className={`absolute left-2 top-2 rounded-full px-2.5 py-0.5 text-label-sm ${browse ? 'max-lg:hidden' : ''} ${game.badge === 'new' ? 'bg-light-primary text-white dark:bg-dark-primary dark:text-dark-on-primary' : 'bg-accent text-on-accent'}`}>
             {game.badge === 'new' ? (locale === 'vi' ? 'MỚI' : 'NEW') : game.badge.toUpperCase()}

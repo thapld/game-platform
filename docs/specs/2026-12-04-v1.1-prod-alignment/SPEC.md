@@ -85,6 +85,8 @@ web, api, worker, game-edge ─► postgres:16, redis:7, rustfs:1.0.7 (mạng n�
 - **Bổ sung khi làm T4:** studio ghi nhận lần chơi thử riêng với bằng chứng QA. Rollback yêu cầu ID bản live hiện tại để retry không quay lùi hai lần. API xử lý WebP bằng Sharp và lưu vào RustFS, portal phục vụ kích thước responsive qua `/api/covers/*`. House ads lấy creative qua `/api/catalog/house-ad` khi nhà cung cấp trả `unfilled`.
 - **Ngân sách SDK trước T6:** `packages/protocol` dùng Zod Mini, giữ nguyên schema nghiêm ngặt và message types. `packages/sdk/test/browser-budget.test.ts` giới hạn 15.000 byte gzip cho từng bản IIFE và ESM.
 
+- **Bổ sung khi làm T6:** Caddy gửi `/api/*` và JWKS thẳng đến Fastify. Next standalone phục vụ portal và SDK, đồng thời giữ rewrite trong cấu hình dev và E2E. Compose chạy PostgreSQL, Redis, RustFS, migrate, API, web, worker và game-edge trên mạng riêng. Worker truy vấn manifest riêng qua RustFS. Smoke dùng certificate tạm, Mailpit và upload ZIP trên 10 MB qua endpoint HTTPS công khai.
+
 ## 6. Risks (cao → thấp)
 1. **VPS dùng chung và hệ điều hành đã EOL** (D28). Cổng 80/443 thuộc Caddy của `saltline`; CentOS 7 kernel 3.10; firewalld đang bật. Giảm thiểu: chỉ publish 2443 và đi qua Origin Rule (đã tạo và kiểm tra là được phép trên gói Free); Caddy lọc IP Cloudflare; script bootstrap kiểm tra cổng 2443 có mở/được NAT bởi Docker; mọi lệnh thay đổi VPS phải xin phép (AGENTS.md); **không động vào stack khác**; ghi chú cân nhắc chuyển lên OS còn được hỗ trợ.
 2. **Bộ lọc origin bị lỗi thì lọt game hoặc chặn game.** Giảm thiểu: test bảng với `g-abc.demotevi.space` hợp lệ; `g-abc.demotevi.space.evil.com`, `abc.demotevi.space`, `g-.demotevi.space`, khác scheme, có cổng lạ đều bị chặn.

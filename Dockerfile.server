@@ -1,0 +1,24 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV COREPACK_HOME=/opt/corepack
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/
+COPY apps/game-edge/package.json apps/game-edge/
+COPY apps/worker/package.json apps/worker/
+COPY packages/db/package.json packages/db/
+COPY packages/hosting/package.json packages/hosting/
+COPY packages/protocol/package.json packages/protocol/
+COPY packages/sample-game/package.json packages/sample-game/
+COPY packages/sdk/package.json packages/sdk/
+RUN --mount=type=cache,id=gp-pnpm,target=/pnpm-store,sharing=locked \
+    pnpm install --frozen-lockfile --prod --store-dir /pnpm-store
+COPY apps/api apps/api
+COPY apps/game-edge apps/game-edge
+COPY apps/worker apps/worker
+COPY packages packages
+COPY tsconfig.base.json ./
+ENV NODE_ENV=production
+WORKDIR /app/apps/api
+USER node
+CMD ["./node_modules/.bin/tsx", "src/server.ts"]

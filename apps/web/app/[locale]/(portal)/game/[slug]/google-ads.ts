@@ -1,6 +1,6 @@
 'use client';
 
-import { h5AdProvider, type AdProvider } from '@gp/host-bridge';
+import type { h5AdProvider, AdProvider } from '@gp/host-bridge';
 
 let googleAds: { ready: boolean; enqueue: (value: unknown) => void } | undefined;
 
@@ -23,8 +23,8 @@ export function prepareGoogleAds(publisher: string, testMode: boolean) {
   document.head.append(loader);
 }
 
-export function googleAdProvider(offerReward: (showAd: () => void) => void, closeReward: () => void): AdProvider {
-  const provider = h5AdProvider({
+export function googleAdProvider(createProvider: typeof h5AdProvider, offerReward: (showAd: () => void) => void, closeReward: () => void): AdProvider {
+  const provider = createProvider({
     enabled: true,
     adConfig: () => undefined, // The loader preloads once per page.
     adBreak: (placement) => googleAds?.enqueue(placement),

@@ -28,12 +28,12 @@ export async function loginFixture(request: APIRequestContext, credentials: Cred
 }
 
 /** The sample build as a ZIP; `paddingBytes` adds a stored (uncompressed) random asset to make it larger. */
-export async function sampleArchive({ paddingBytes = 0 }: { paddingBytes?: number } = {}) {
+export async function sampleArchive({ paddingBytes = 0, sdkUrl = gameEdgeEnv.SDK_URL }: { paddingBytes?: number; sdkUrl?: string } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'gp-build-wave-'));
   const source = new URL('../../packages/sample-game/public/', import.meta.url);
   try {
     const index = await readFile(new URL('index.html', source), 'utf8');
-    await writeFile(join(directory, 'index.html'), index.replace('@@SDK_URL@@', gameEdgeEnv.SDK_URL));
+    await writeFile(join(directory, 'index.html'), index.replace('@@SDK_URL@@', sdkUrl));
     for (const asset of ['game.js', 'style.css']) {
       await writeFile(join(directory, asset), await readFile(new URL(asset, source)));
     }

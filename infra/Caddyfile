@@ -1,0 +1,41 @@
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES}
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+https://:2443 {
+	encode gzip
+	tls /run/gp-tls/origin.pem /run/gp-tls/origin-key.pem
+
+	@health {
+		remote_ip 127.0.0.1 ::1
+		path /__caddy_health
+	}
+	@blocked not remote_ip {$CADDY_ALLOWED_IPS}
+	@portal host {$PORTAL_HOST}
+	@game host *.{$GAME_DOMAIN}
+
+	route {
+		respond @health 200
+		respond @blocked 403
+		handle @portal {
+			@fastify path /api /api/* /.well-known/jwks.json
+			handle @fastify {
+				reverse_proxy api:4000 {
+					header_up X-Forwarded-For {client_ip}
+				}
+			}
+			handle {
+				reverse_proxy web:3000
+			}
+		}
+		handle @game {
+			reverse_proxy game-edge:8787
+		}
+		respond 404
+	}
+}

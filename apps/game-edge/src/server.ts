@@ -1,9 +1,12 @@
+import pino from 'pino';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { BlockList } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { publicRequestUrl } from './proxy.js';
+
+const log = pino();
 
 export type EdgeServerOptions = {
   handleGame: (request: Request) => Promise<Response>;
@@ -38,7 +41,7 @@ export function createEdgeServer({ handleGame, trustedProxies, sdk }: EdgeServer
     } catch (error) {
       if (!res.headersSent) res.writeHead(502).end();
       else res.destroy();
-      console.error(error);
+      log.error({ err: error }, 'Game edge request failed');
     }
   });
 }

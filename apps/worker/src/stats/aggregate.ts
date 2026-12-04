@@ -101,15 +101,17 @@ export type StatsWorkerOptions = {
   db: Database;
   redisUrl: string;
   queuePrefix?: string;
+  synthetic?: () => Promise<void>;
 };
 
 export function yesterdayUtcDateString(now = new Date()): string {
   return toUtcDateString(new Date(now.getTime() - 86_400_000));
 }
 
-export function createStatsWorker({ db, redisUrl, queuePrefix }: StatsWorkerOptions) {
+export function createStatsWorker({ db, redisUrl, queuePrefix, synthetic }: StatsWorkerOptions) {
   const worker = new Worker<{ date?: string }>('daily-stats', async (job) => {
     const now = new Date();
+    if (job.name === 'synthetic') return synthetic?.();
     if (job.name === 'catalog-trends') return refreshCatalogTrends(db, now);
     if (job.name === 'purge-accounts') {
       const cutoff = new Date(now.getTime() - 30 * 86_400_000);

@@ -3,6 +3,7 @@ import { setRequestLocale } from 'next-intl/server';
 import { Link } from '../../../i18n/navigation';
 import { catalogMetadata, listGames } from './catalog';
 import { GameCard, playButton, portalContent, surfaceCard } from './cards';
+import { coverImage } from './cover-image';
 import { catalogCopy, formatPlayers, type Locale } from './copy';
 
 type Props = { params: Promise<{ locale: Locale }> };
@@ -44,7 +45,7 @@ export default async function HomePage({ params }: Props) {
       {hero ? (
         <section aria-label={copy.featured} className="grid min-w-0 gap-4 lg:grid-cols-12">
           <article className="relative flex min-h-[210px] flex-col justify-end overflow-hidden rounded-lg shadow-md lg:col-span-8 lg:min-h-[340px]">
-            {hero.coverUrl && <img src={hero.coverUrl} alt="" className="absolute inset-0 h-full w-full object-cover" fetchPriority="high" />}
+            {hero.coverUrl && <img {...coverImage(hero, "(max-width: 1023px) 100vw, 60vw")} alt="" className="absolute inset-0 h-full w-full object-cover" fetchPriority="high" />}
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
             <div className="relative flex flex-col items-start gap-2 p-4 text-white lg:gap-3 lg:p-6">
               <div className="flex gap-2">
@@ -63,7 +64,7 @@ export default async function HomePage({ params }: Props) {
             <div className="grid gap-2.5">
               {spotlight.slice(0, 3).map((game, index) => (
                 <Link key={game.id} href={`/game/${game.slug}`} className={`flex min-w-0 items-center gap-3 rounded-md p-2 ${index === 0 ? 'bg-light-secondary-container/60 dark:bg-dark-secondary-container' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>
-                  {game.coverUrl && <img src={game.coverUrl} alt="" className="h-12 w-20 shrink-0 rounded-sm object-cover" />}
+                  {game.coverUrl && <img {...coverImage(game, "80px")} loading="lazy" fetchPriority="low" alt="" className="h-12 w-20 shrink-0 rounded-sm object-cover" />}
                   <span className="min-w-0"><strong className="block truncate text-title-md">{game.title[locale]}</strong><span className="block truncate text-body-sm">{category(game.categoryId)?.name[locale]} · {formatPlayers(game.playerCount)} {copy.players}</span></span>
                 </Link>
               ))}

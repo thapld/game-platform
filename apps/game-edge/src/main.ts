@@ -1,3 +1,4 @@
+import pino from 'pino';
 import { createGameHandler } from '@gp/hosting';
 import { edgeConfig } from './config.js';
 import { s3Client, s3GameStore } from './s3.js';
@@ -15,7 +16,7 @@ const server = createEdgeServer({
   },
 });
 
-server.listen(config.port, config.host, () => console.log(`Game edge listening on ${config.host}:${config.port}`));
+server.listen(config.port, config.host, () => pino().info({ host: config.host, port: config.port }, 'Game edge listening'));
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => server.close(() => client.destroy()));
 }

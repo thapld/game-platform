@@ -24,10 +24,10 @@
     "@aws-sdk/lib-storage": "^3.1184.0",
     "@fastify/multipart": "^10.1.9",
     "bullmq": "^5.0.0",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "tsx": "^4.0.0"
   },
   "devDependencies": {
-    "tsx": "^4.0.0",
     "vitest": "^4.0.0",
     "@types/nodemailer": "^7.0.0"
   }
