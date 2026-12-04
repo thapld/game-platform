@@ -1,6 +1,7 @@
 import { users } from '@gp/db/auth';
 import { games } from '@gp/db/catalog';
 import { builds, studioMembers, studios, type RuntimeCheck } from '@gp/db/studio';
+import { gameOriginPatternFrom } from '@gp/hosting/origin';
 import { developmentPreviewSecret, signPreviewUrl } from '@gp/hosting/preview';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -96,7 +97,7 @@ export async function qaRoutes(app: FastifyInstance) {
     const secret = process.env.GAME_PREVIEW_SECRET
       ?? (process.env.NODE_ENV === 'production' ? undefined : developmentPreviewSecret);
     if (!secret) throw new ReviewError(503, 'Preview unavailable');
-    const gameOriginPattern = process.env.GAME_ORIGIN_PATTERN ?? 'http://{gameId}.games.localhost:8787';
+    const gameOriginPattern = gameOriginPatternFrom(process.env);
     const url = await signPreviewUrl({ gameId: build.gameId, buildId: build.id, gameOriginPattern, secret });
     return { url };
   });

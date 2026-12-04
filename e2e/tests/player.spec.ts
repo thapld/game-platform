@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { gameEdgeEnv } from '../game-edge-env.js';
+import { gameEdgeEnv, portalOrigin } from '../game-edge-env.js';
 
 for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
   test(`sample game plays after the mock preroll and reports SDK events at ${viewport.width}px`, async ({ page }) => {
@@ -58,4 +58,25 @@ test('an independent sample frame stays in local mode while the player connects'
   const sample = page.frameLocator('iframe[title="Sample game"]');
   await expect(sample.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
   await expect(page.getByRole('list', { name: 'SDK events' })).toContainText('init');
+});
+
+test('the sample game loads from its g- prefixed game origin', async ({ page }) => {
+  const origin = 'http://g-sample.games.localhost:8877';
+  expect(gameEdgeEnv.GAME_ORIGIN_PATTERN.replace('{gameId}', 'sample')).toBe(origin);
+  await page.goto('/dev/player');
+  await page.getByRole('button', { name: 'Play sample game' }).click();
+  await page.getByRole('button', { name: 'Finish mock ad' }).click();
+  await expect(page.locator('iframe[title="Sample game"]')).toHaveAttribute('src', `${origin}/demo/`);
+  await expect(page.frameLocator('iframe[title="Sample game"]').getByRole('status', { name: 'SDK status' }))
+    .toHaveText('Connected to portal');
+});
+
+test('the portal serves the browser SDK at /sdk/v1.js', async ({ request }) => {
+  const response = await request.get('/sdk/v1.js');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toMatch(/^(?:application|text)\/javascript\b/);
+  expect(response.headers()['cache-control']).toBe('public, max-age=300, must-revalidate');
+  expect(response.headers()['x-content-type-options']).toBe('nosniff');
+  // The portal build embeds its own origin as the only parent the SDK will talk to.
+  expect(await response.text()).toContain(JSON.stringify(portalOrigin));
 });

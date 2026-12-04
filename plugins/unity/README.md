@@ -24,7 +24,7 @@ Unity WebGL integration for `window.GPSDK` across all v1 modules (`core`, `game`
 Configure **Player Settings > WebGL** to match the portal's `game-edge` hosting headers and build inspector:
 
 1. **Resolution and Presentation > WebGL Template**: Select **KineticPlay**.
-   - To inject a specific portal SDK URL at build time, define the `SDK_URL` custom template property (matching the environment's `SDK_URL`, e.g. `http://sample.games.localhost:8787/sdk.js` for local dev or the production CDN URL). If omitted, the template falls back to `/sdk.js`.
+   - To inject a specific portal SDK URL at build time, define the `SDK_URL` custom template property (matching the environment's `SDK_URL`, e.g. `http://g-sample.games.localhost:8787/sdk.js` for local dev or the production CDN URL). If omitted, the template falls back to `/sdk.js`.
    - Do not add third-party ad SDK scripts or undeclared external links inside `index.html`; the Studio upload validator rejects builds with undeclared origins or blocked ad domains.
 2. **Publishing Settings > Compression Format**: Choose **Brotli** (`.br`) or **Gzip** (`.gz`), or **Disabled**.
    - **Decompression Fallback**: Keep **unchecked (disabled)**. The portal's `game-edge` server and R2 hosting serve `.br` with `Content-Encoding: br`, `.gz` with `Content-Encoding: gzip`, and `.wasm` with `Content-Type: application/wasm` directly for streaming instantiation.

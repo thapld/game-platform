@@ -1,7 +1,7 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { Queue } from 'bullmq';
 import { connectDatabase, databaseUrl } from '@gp/db';
-import { storageConfig, validateHostingConfig } from '@gp/hosting';
+import { portalOriginFrom, sdkUrlFrom, storageConfig, validateHostingConfig } from '@gp/hosting';
 import { createBuildWorker } from './build/process.js';
 import { createRevenueWorker } from './revenue/allocate.js';
 import { createStatsWorker } from './stats/aggregate.js';
@@ -9,11 +9,7 @@ import { createStatsWorker } from './stats/aggregate.js';
 const maxBuildMb = Number(process.env.MAX_BUILD_MB ?? 30);
 if (!Number.isInteger(maxBuildMb) || maxBuildMb < 1 || maxBuildMb > 200) throw new Error('MAX_BUILD_MB must be an integer from 1 to 200');
 const maxBytes = maxBuildMb * 1024 * 1024;
-const { sdkUrl } = validateHostingConfig({
-  portalOrigin: process.env.PORTAL_ORIGIN ?? 'http://localhost:3000',
-  apiOrigin: process.env.API_ORIGIN ?? 'http://localhost:4000',
-  sdkUrl: process.env.SDK_URL ?? new URL('/sdk.js', (process.env.GAME_ORIGIN_PATTERN ?? 'http://{gameId}.games.localhost:8787').replace('{gameId}', 'sample')).href,
-});
+const { sdkUrl } = validateHostingConfig({ portalOrigin: portalOriginFrom(process.env), sdkUrl: sdkUrlFrom(process.env) });
 const { db, close } = connectDatabase(databaseUrl());
 const { bucket, client: storage } = storageConfig(process.env);
 const s3 = new S3Client(storage);

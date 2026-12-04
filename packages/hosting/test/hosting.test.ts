@@ -3,9 +3,9 @@ import { assetHeaders, resolveAsset } from '../src/index.js';
 
 const config = {
   portalOrigin: 'https://portal.example',
-  apiOrigin: 'https://api.example',
   sdkUrl: 'https://sdk.example/sdk.js',
 };
+const apiOrigin = 'https://api.example';
 
 test.each([
   ['engine.wasm', 'application/wasm', null],
@@ -27,8 +27,27 @@ test.each([
 test('builds CSP from configured origins and the manifest', () => {
   const csp = assetHeaders('index.html', { files: ['index.html'], backendOrigins: ['https://scores.example:8443'] }, config).get('content-security-policy');
   expect(csp).toContain('frame-ancestors https://portal.example');
-  expect(csp).toContain("connect-src 'self' https://api.example https://scores.example:8443");
+  expect(csp).toContain("connect-src 'self' https://scores.example:8443;");
   expect(csp).toContain("script-src 'self' https://sdk.example/sdk.js 'unsafe-eval' 'wasm-unsafe-eval'");
+});
+
+test('game CSP never grants direct access to the portal API origin', () => {
+  // The SDK talks to portal APIs only through the host bridge, even when an API origin is configured elsewhere.
+  const withApi = { ...config, apiOrigin } as typeof config;
+  for (const path of ['index.html', 'Build/game.wasm.br']) {
+    const csp = assetHeaders(path, { files: [path], backendOrigins: [] }, withApi).get('content-security-policy') ?? '';
+    expect(csp).not.toContain(apiOrigin);
+    expect(csp).toContain("connect-src 'self';");
+  }
+});
+
+test('resolves a build on prefixed game origins', () => {
+  const pattern = 'https://g-{gameId}.demotevi.space';
+  expect(resolveAsset(new URL('https://g-abc.demotevi.space/demo/Build/game.wasm.br'), pattern))
+    .toEqual({ gameId: 'abc', buildId: 'demo', path: 'Build/game.wasm.br', prefix: 'games/abc/demo/' });
+  expect(resolveAsset(new URL('https://g-abc.demotevi.space.evil.com/demo/index.html'), pattern)).toBeNull();
+  expect(resolveAsset(new URL('https://abc.demotevi.space/demo/index.html'), pattern)).toBeNull();
+  expect(resolveAsset(new URL('http://g-abc.demotevi.space/demo/index.html'), pattern)).toBeNull();
 });
 
 test('resolves a build within the configured game origin', () => {

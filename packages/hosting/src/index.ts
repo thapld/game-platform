@@ -2,10 +2,16 @@ import { assetHeaders, manifestSchema, validateHostingConfig, type HostingConfig
 
 export { assetHeaders, manifestSchema, validateHostingConfig, type HostingConfig, type Manifest } from './headers.js';
 
-import { gameOriginFor, resolveAsset } from './paths.js';
+import { parseGameOriginPattern } from './origin.js';
+import { resolveAsset } from './paths.js';
 import { resolvePreview } from './preview.js';
 
-export { gameOriginFor, resolveAsset } from './paths.js';
+export { resolveAsset } from './paths.js';
+export {
+  DEFAULT_GAME_ORIGIN_PATTERN, DEFAULT_PORTAL_ORIGIN, PORTAL_SDK_PATH, buildIdPattern, gameIdFromOrigin, gameIdPattern,
+  gameOriginFor, gameOriginPatternFrom, isGameOrigin, parseGameOriginPattern, portalOriginFrom, sdkUrlFrom,
+  type GameOriginPattern,
+} from './origin.js';
 
 export interface GameStore {
   manifest(key: string): Promise<unknown>;
@@ -14,7 +20,7 @@ export interface GameStore {
 
 export function createGameHandler(store: GameStore, config: HostingConfig & { gameOriginPattern: string; previewSecret?: string }) {
   validateHostingConfig(config);
-  gameOriginFor(config.gameOriginPattern, 'sample');
+  parseGameOriginPattern(config.gameOriginPattern);
 
   return async function handleGame(request: Request) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
