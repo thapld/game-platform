@@ -1,0 +1,58 @@
+:root {
+  color-scheme: dark;
+  font: 16px system-ui, sans-serif;
+  background: #111412;
+  color: #e1e3e0;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 38rem;
+  margin: auto;
+  padding: 1rem;
+}
+
+h1 {
+  margin: 0;
+  color: #9cd2b9;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+button {
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.65rem;
+  padding: 0.5rem 0.75rem;
+  background: #9cd2b9;
+  color: #003827;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+}
+
+.board {
+  position: relative;
+  height: 9rem;
+  margin-top: 1rem;
+  border: 1px solid #404944;
+  border-radius: 1rem;
+  background: #1d201e;
+}
+
+#target {
+  position: absolute;
+  top: 25%;
+  left: 35%;
+}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%239cd2b9'/%3E%3C/svg%3E">
+<title>Target Tap</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="@@SDK_URL@@"></script>
+<script defer src="./game.js"></script>
+<main>
+  <h1>Target Tap</h1>
+  <p role="status" aria-label="SDK status">Connecting to the game SDK</p>
+  <p>Score <output id="score">0</output></p>
+  <div class="controls">
+    <button id="start" disabled>Start game</button>
+    <button id="stop" disabled>Stop game</button>
+    <button id="reward" disabled>Request rewarded ad</button>
+  </div>
+  <div class="board" aria-label="Playing field">
+    <button id="target" hidden>Tap</button>
+  </div>
+</main>
+</html>

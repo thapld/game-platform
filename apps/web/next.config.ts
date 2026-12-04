@@ -1,0 +1,29 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import createNextIntlPlugin from 'next-intl/plugin';
+
+const envFile = resolve('../../.env');
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+const api = new URL(process.env.API_ORIGIN ?? 'http://localhost:4000').origin;
+
+export default createNextIntlPlugin()({
+  devIndicators: false,
+  agentRules: false,
+  experimental: { agentUpgrade: false },
+  async rewrites() {
+    return [
+      { source: '/api/auth/:path*', destination: `${api}/api/auth/:path*` },
+      { source: '/api/player-auth/:path*', destination: `${api}/api/player-auth/:path*` },
+      { source: '/api/studio/:path*', destination: `${api}/api/studio/:path*` },
+      { source: '/api/qa/:path*', destination: `${api}/api/qa/:path*` },
+      { source: '/api/player/:path*', destination: `${api}/api/player/:path*` },
+      { source: '/api/data/:path*', destination: `${api}/api/data/:path*` },
+      { source: '/api/leaderboard/:path*', destination: `${api}/api/leaderboard/:path*` },
+      { source: '/api/events', destination: `${api}/api/events` },
+      { source: '/api/events/:path*', destination: `${api}/api/events/:path*` },
+      { source: '/api/admin/:path*', destination: `${api}/api/admin/:path*` },
+      { source: '/.well-known/jwks.json', destination: `${api}/.well-known/jwks.json` },
+    ];
+  },
+});

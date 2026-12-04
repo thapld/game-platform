@@ -1,0 +1,22 @@
+{
+  "name": "game-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {"node": "^24.0.0 || ^26.0.0"},
+  "scripts": {
+    "dev": "turbo run dev",
+    "check": "turbo run lint typecheck test",
+    "e2e": "pnpm --filter @gp/e2e exec playwright test --project=smoke",
+    "visual": "pnpm --filter @gp/e2e exec playwright test --project=visual",
+    "db:migrate": "pnpm --filter @gp/db migrate"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^9.39.0",
+    "turbo": "^2.5.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.0.0"
+  }
+}

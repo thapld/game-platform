@@ -1,0 +1,22 @@
+{
+  "name": "@gp/sdk",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./dist/sdk.js"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node --env-file-if-exists=../../.env build.mjs"
+  },
+  "dependencies": {
+    "@gp/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^4.0.0",
+    "esbuild": "^0.28.0"
+  }
+}
