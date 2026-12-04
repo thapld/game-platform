@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import { expect, test, vi } from 'vitest';
+import { studioRoutes } from '../src/studio/routes.js';
 
 // An empty ZIP archive: just the end-of-central-directory record.
 const emptyZip = Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1');
@@ -20,8 +21,7 @@ test('studio reads require a verified session and writes require the exact porta
   app.decorate('portalOrigin', 'https://portal.example');
   app.decorate('portalUser', async () => null);
   try {
-    const routes = await import('../src/studio/routes.js');
-    await app.register(routes.studioRoutes);
+    await app.register(studioRoutes);
     expect((await app.inject('/api/studio')).statusCode).toBe(401);
     expect((await app.inject({
       method: 'POST', url: '/api/studio', headers: { origin: 'https://portal.example/' }, payload: { name: 'New studio' },
@@ -64,7 +64,6 @@ test('studio approval and membership guard game management and build uploads', a
   const { users } = await import('@gp/db/auth');
   const { studioAgreements, studios } = await import('@gp/db/studio');
   const { eq, inArray } = await import('drizzle-orm');
-  const { studioRoutes } = await import('../src/studio/routes.js');
   const { db, close } = connectDatabase(databaseUrl());
   const token = randomUUID().slice(0, 12);
   const owner = `studio-owner-${token}`;
@@ -170,7 +169,6 @@ test('build uploads stream into S3 storage, enforce size and type, remove partia
   const { builds, studioMembers, studios } = await import('@gp/db/studio');
   const { storageConfig } = await import('@gp/hosting');
   const { and, eq, inArray } = await import('drizzle-orm');
-  const { studioRoutes } = await import('../src/studio/routes.js');
 
   const token = randomUUID().slice(0, 12);
   const queuePrefix = `gp-api-test-${token}`;
