@@ -1,0 +1,666 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kinetic Play — Cổng Game Trực Tuyến</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b757d5405368f6e0===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#D97706',
+        'on-accent': '#2A2A2A',
+        'light-primary': '#003626',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#184E3B',
+        'light-on-primary-container': '#89BEA6',
+        'light-secondary': '#4F6359',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CFE5D8',
+        'light-on-secondary-container': '#53675D',
+        'light-tertiary': '#4E211E',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#693733',
+        'light-on-tertiary-container': '#E6A29B',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8FAF6',
+        'light-on-background': '#191C1A',
+        'light-surface': '#F8FAF6',
+        'light-surface-dim': '#D9DAD7',
+        'light-surface-bright': '#F8FAF6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F4F1',
+        'light-surface-container': '#EDEEEB',
+        'light-surface-container-high': '#E7E9E5',
+        'light-surface-container-highest': '#E1E3E0',
+        'light-on-surface': '#191C1A',
+        'light-surface-variant': '#DCE5DE',
+        'light-on-surface-variant': '#404944',
+        'light-outline': '#707974',
+        'light-outline-variant': '#C0C9C2',
+        'light-inverse-surface': '#2E312F',
+        'light-inverse-on-surface': '#F0F1EE',
+        'light-inverse-primary': '#9CD2B9',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#9CD2B9',
+        'dark-on-primary': '#003827',
+        'dark-primary-container': '#184E3B',
+        'dark-on-primary-container': '#89BEA6',
+        'dark-secondary': '#B6CCBF',
+        'dark-on-secondary': '#21342C',
+        'dark-secondary-container': '#374B42',
+        'dark-on-secondary-container': '#A5BAAE',
+        'dark-tertiary': '#FCB5AE',
+        'dark-on-tertiary': '#502320',
+        'dark-tertiary-container': '#693733',
+        'dark-on-tertiary-container': '#E6A29B',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111412',
+        'dark-on-background': '#E1E3E0',
+        'dark-surface': '#111412',
+        'dark-surface-dim': '#111412',
+        'dark-surface-bright': '#373A38',
+        'dark-surface-container-lowest': '#0C0F0D',
+        'dark-surface-container-low': '#191C1A',
+        'dark-surface-container': '#1D201E',
+        'dark-surface-container-high': '#282B29',
+        'dark-surface-container-highest': '#333533',
+        'dark-on-surface': '#E1E3E0',
+        'dark-surface-variant': '#404944',
+        'dark-on-surface-variant': '#C0C9C2',
+        'dark-outline': '#8A938D',
+        'dark-outline-variant': '#404944',
+        'dark-inverse-surface': '#E1E3E0',
+        'dark-inverse-on-surface': '#2E312F',
+        'dark-inverse-primary': '#346853',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Chivo"', 'sans-serif'],
+        'headline': ['"Chivo"', 'sans-serif'],
+        'title': ['"Outfit"', 'sans-serif'],
+        'body': ['"Outfit"', 'sans-serif'],
+        'label': ['"Outfit"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Chivo:wght@700&amp;family=Outfit:wght@400;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+
+  <div class="min-h-screen flex bg-light-surface">
+
+    <!-- Persistent Left Genre Rail -->
+    <aside id="sidebar-rail" class="hidden lg:flex lg:flex-col lg:w-60 shrink-0 min-h-screen bg-light-surface-container-lowest shadow-sm sticky top-0 self-start z-30">
+      <div class="px-gutter-lg py-5 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
+          <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">stadia_controller</span>
+        </div>
+        <div class="flex flex-col">
+          <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface leading-none">Kinetic Play</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Chơi ngay trên web</span>
+        </div>
+      </div>
+
+      <nav aria-label="Điều hướng chính" class="px-3 pb-6 flex flex-col gap-6 flex-1">
+        <div class="flex flex-col gap-1">
+          <a href="#trang-chu" class="flex items-center gap-3 px-3 py-2.5 rounded-md bg-light-secondary-container text-light-on-secondary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+            <span data-design-text-token="label-lg">Trang chủ</span>
+          </a>
+          <a href="#thinh-hanh" class="flex items-center gap-3 px-3 py-2.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">local_fire_department</span>
+            <span data-design-text-token="label-lg">Thịnh hành</span>
+          </a>
+          <a href="#game-moi" class="flex items-center gap-3 px-3 py-2.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">new_releases</span>
+            <span data-design-text-token="label-lg">Mới ra mắt</span>
+          </a>
+          <a href="#yeu-thich" class="flex items-center gap-3 px-3 py-2.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">favorite</span>
+            <span data-design-text-token="label-lg">Đã lưu</span>
+          </a>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <span data-design-text-token="label-md" class="px-3 pb-1 font-label text-label-md text-light-on-surface-variant">Thể loại</span>
+          <button type="button" data-genre-nav="Hành động" class="genre-nav-btn flex items-center gap-3 px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-body text-body-md text-left transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">bolt</span>
+            <span data-design-text-token="body-md">Hành động</span>
+          </button>
+          <button type="button" data-genre-nav="Đua xe" class="genre-nav-btn flex items-center gap-3 px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-body text-body-md text-left transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">directions_car</span>
+            <span data-design-text-token="body-md">Đua xe</span>
+          </button>
+          <button type="button" data-genre-nav="2 Người chơi" class="genre-nav-btn flex items-center gap-3 px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-body text-body-md text-left transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">group</span>
+            <span data-design-text-token="body-md">2 Người chơi</span>
+          </button>
+          <button type="button" data-genre-nav="Bắn súng" class="genre-nav-btn flex items-center gap-3 px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-body text-body-md text-left transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">my_location</span>
+            <span data-design-text-token="body-md">Bắn súng</span>
+          </button>
+          <button type="button" data-genre-nav="Giải đố" class="genre-nav-btn flex items-center gap-3 px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-body text-body-md text-left transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">extension</span>
+            <span data-design-text-token="body-md">Giải đố</span>
+          </button>
+          <button type="button" data-genre-nav="Thể thao" class="genre-nav-btn flex items-center gap-3 px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-body text-body-md text-left transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">sports_soccer</span>
+            <span data-design-text-token="body-md">Thể thao</span>
+          </button>
+          <button type="button" data-genre-nav="Phiêu lưu" class="genre-nav-btn flex items-center gap-3 px-3 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-body text-body-md text-left transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">explore</span>
+            <span data-design-text-token="body-md">Phiêu lưu</span>
+          </button>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Sticky Top Search & Actions Header -->
+      <header class="sticky top-0 z-20 bg-light-surface/95 px-gutter-md lg:px-gutter-lg py-3.5 flex items-center justify-between gap-4 shadow-sm">
+        <div class="flex items-center gap-3 flex-1 min-w-0">
+          <button id="mobile-menu-btn" type="button" aria-label="Mở danh mục thể loại" class="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-surface-container-lowest text-light-on-surface shadow-sm">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">menu</span>
+          </button>
+
+          <!-- COMPONENT: searchbar-standard -->
+          <form id="portal-search-form" data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="relative flex items-center w-full max-w-md rounded-full bg-light-surface-container-lowest px-4 py-2 shadow-sm focus-within:shadow-md transition-colors duration-state-change ease-state-change">
+            <input id="search-input-01" type="search" aria-label="Tìm kiếm trò chơi" placeholder="Tìm game đua xe, bắn súng, 2 người..." class="w-full bg-transparent border-none p-0 pr-8 text-body-md text-light-on-surface placeholder:text-light-outline focus:ring-0">
+            <button type="submit" aria-label="Tìm kiếm" class="inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-primary">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">search</span>
+            </button>
+          </form>
+        </div>
+
+        <div class="flex items-center gap-3 shrink-0">
+          <!-- COMPONENT: button-with-icon -->
+          <button id="random-game-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="hidden sm:inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-light-secondary-container text-light-on-secondary-container font-label text-label-lg hover:bg-light-surface-variant transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">shuffle</span>
+            <span data-design-text-token="label-lg">Chơi ngẫu nhiên</span>
+          </button>
+
+          <!-- Language Switcher (next-intl ready) -->
+          <div class="inline-flex items-center rounded-full bg-light-surface-container-lowest p-1 shadow-sm">
+            <button id="lang-vi" type="button" class="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm">VI</button>
+            <button id="lang-en" type="button" class="px-2.5 py-1 rounded-full text-light-on-surface-variant font-label text-label-sm">EN</button>
+          </div>
+
+          <button id="theme-toggle-btn" type="button" aria-label="Đổi chế độ sáng tối" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-sm">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">dark_mode</span>
+          </button>
+
+          <button type="button" class="inline-flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full bg-light-surface-container-lowest shadow-sm hover:shadow-md transition-shadow duration-state-change ease-state-change">
+            <span class="w-7 h-7 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-label text-label-md">MK</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface hidden md:inline">Minh Khoa</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 px-gutter-md lg:px-gutter-lg py-gutter-lg flex flex-col gap-gutter-xl max-w-[1360px] w-full mx-auto">
+
+        <!-- Compact Split Hero Spotlight -->
+        <section aria-label="Trò chơi nổi bật" class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-stretch">
+          <div class="lg:col-span-8 relative rounded-lg overflow-hidden bg-light-surface-container-lowest shadow-md min-h-[280px] sm:min-h-[340px] flex flex-col justify-end">
+            <img id="hero-img" src="../images/11c2bd126a3c.jpg" alt="Neon Drift 2099" class="absolute inset-0 w-full h-full object-cover" data-stitch-original-src="d1a7df889c74ebcf===../../images/hero_neon_drift.jpg">
+            <div class="absolute inset-0 bg-gradient-to-t from-light-scrim/85 via-light-scrim/35 to-transparent"></div>
+            <div class="relative z-10 p-gutter-lg flex flex-col gap-3 max-w-xl">
+              <div class="flex items-center gap-2">
+                <span data-design-text-token="label-md" class="px-3 py-1 rounded-full bg-accent text-on-accent font-label text-label-md">Đang hot</span>
+                <span id="hero-meta" data-design-text-token="mono-sm" class="px-3 py-1 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface font-mono text-mono-sm tabular-nums">18.4K đang chơi</span>
+              </div>
+              <h1 id="hero-title" data-design-text-token="display-lg" class="font-display text-display-lg-mobile sm:text-display-lg text-light-on-primary text-balance">Neon Drift 2099</h1>
+              <p id="hero-desc" data-design-text-token="body-md" class="font-body text-body-md text-light-on-primary/90 text-pretty">Lướt qua các cung đường ven biển tương lai với tốc độ ánh sáng, không cần tải về.</p>
+              <div class="pt-1 flex items-center gap-3">
+                <!-- COMPONENT: button-primary -->
+                <button id="hero-play-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-light-primary-container transition-colors duration-state-change ease-state-change">
+                  <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+                  <span data-design-text-token="label-lg">Chơi ngay</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Spotlight Switcher -->
+          <div class="lg:col-span-4 rounded-lg bg-light-surface-container-lowest p-4 shadow-md flex flex-col justify-between gap-3">
+            <div class="flex items-center justify-between">
+              <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Tiêu điểm hôm nay</h2>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Chọn nhanh</span>
+            </div>
+            <div class="flex flex-col gap-2.5 flex-1 justify-center">
+              <button type="button" data-hero-switch="0" class="hero-switch-btn flex items-center gap-3 p-2 rounded-md bg-light-secondary-container/60 text-left hover:bg-light-secondary-container transition-colors duration-state-change ease-state-change">
+                <img src="../images/11c2bd126a3c.jpg" alt="Neon Drift 2099" class="w-20 h-12 rounded-sm object-cover shrink-0" data-stitch-original-src="d1a7df889c74ebcf===../../images/hero_neon_drift.jpg">
+                <div class="min-w-0 flex-1">
+                  <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Neon Drift 2099</p>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">Đua xe • 18.4K đang chơi</p>
+                </div>
+              </button>
+              <button type="button" data-hero-switch="1" class="hero-switch-btn flex items-center gap-3 p-2 rounded-md bg-light-surface-container-low text-left hover:bg-light-surface-container transition-colors duration-state-change ease-state-change">
+                <img src="../images/e62d7bbb2714.jpg" alt="Smash Karts Arena" class="w-20 h-12 rounded-sm object-cover shrink-0" data-stitch-original-src="3875329f5114e833===../../images/game_smash_karts.jpg">
+                <div class="min-w-0 flex-1">
+                  <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Smash Karts Arena</p>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">Hành động • 14.2K đang chơi</p>
+                </div>
+              </button>
+              <button type="button" data-hero-switch="2" class="hero-switch-btn flex items-center gap-3 p-2 rounded-md bg-light-surface-container-low text-left hover:bg-light-surface-container transition-colors duration-state-change ease-state-change">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBdV8rRVfuA7bW1u_TJAfX959pUuyOb2BQsSiqDYhZuhqVhfD4SC1ES8P6iREiyC3j6M-1VXH-Gpzz4v13gRGInANRKSMeV61PZFZ7tGWnuzfwig8Mhp_d1dTjKz8fctj3EcceLd5UPzhBtuwidjkJY4TGmmua41SS8Qyzbiq_gevnCG6SqO13vY3hlfOVD7fRbpa_omY1r2XVhH9c-cul0EnvY0dCWY_nk6OYk9JAKT6t2JixHaYkyOg" alt="Sky Striker Ace" class="w-20 h-12 rounded-sm object-cover shrink-0" data-stitch-original-src="a65cb492e76d46a1===../../images/game_sky_striker.jpg">
+                <div class="min-w-0 flex-1">
+                  <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Sky Striker Ace</p>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">Bắn súng • 9.6K đang chơi</p>
+                </div>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Genre Filter Chips -->
+        <section aria-label="Bộ lọc thể loại" class="flex items-center gap-2.5 overflow-x-auto pb-1">
+          <!-- COMPONENT: chip-filter-selected -->
+          <button data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" data-filter="Tất cả" aria-pressed="true" type="button" class="filter-chip shrink-0 inline-flex items-center px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-md shadow-sm transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Tất cả game</span>
+          </button>
+          <!-- COMPONENT: chip-action -->
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" data-filter="Hành động" aria-pressed="false" type="button" class="filter-chip shrink-0 inline-flex items-center px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Hành động</span>
+          </button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" data-filter="Đua xe" aria-pressed="false" type="button" class="filter-chip shrink-0 inline-flex items-center px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Đua xe</span>
+          </button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" data-filter="2 Người chơi" aria-pressed="false" type="button" class="filter-chip shrink-0 inline-flex items-center px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">2 Người chơi</span>
+          </button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" data-filter="Bắn súng" aria-pressed="false" type="button" class="filter-chip shrink-0 inline-flex items-center px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Bắn súng</span>
+          </button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" data-filter="Giải đố" aria-pressed="false" type="button" class="filter-chip shrink-0 inline-flex items-center px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Giải đố</span>
+          </button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" data-filter="Thể thao" aria-pressed="false" type="button" class="filter-chip shrink-0 inline-flex items-center px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Thể thao</span>
+          </button>
+        </section>
+
+        <!-- Shelf 1: Đang thịnh hành -->
+        <section id="thinh-hanh" class="flex flex-col gap-gutter-md">
+          <div class="flex items-baseline justify-between gap-4">
+            <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface">Đang thịnh hành</h2>
+            <span id="visible-count-label" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant tabular-nums">8 trò chơi</span>
+          </div>
+
+          <div id="games-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
+            <!-- Game Card 1 -->
+            <a href="#play-smash-karts" data-game-card data-title="Smash Karts Arena" data-genre="Hành động" data-players="14.2K" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="game-card group h-full rounded-lg bg-light-surface-container-lowest p-3 shadow-sm hover:shadow-lg transition-transform duration-state-change ease-state-change hover:-translate-y-1 flex flex-col gap-2.5">
+              <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+                <img src="../images/e62d7bbb2714.jpg" alt="Smash Karts Arena" class="w-full h-full object-cover" data-stitch-original-src="3875329f5114e833===../../images/game_smash_karts.jpg">
+                <span data-design-text-token="label-sm" class="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-accent text-on-accent font-label text-label-sm shadow-sm">HOT</span>
+              </div>
+              <header class="flex flex-col gap-1 px-1 flex-1 justify-between">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Smash Karts Arena</h3>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Hành động</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">14.2K chơi</span>
+                </div>
+              </header>
+            </a>
+
+            <!-- Game Card 2 -->
+            <a href="#play-moto-x3m" data-game-card data-title="Moto X3M Canyon" data-genre="Đua xe" data-players="11.8K" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="game-card group h-full rounded-lg bg-light-surface-container-lowest p-3 shadow-sm hover:shadow-lg transition-transform duration-state-change ease-state-change hover:-translate-y-1 flex flex-col gap-2.5">
+              <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrYREKXUycR-gD0G5ch64VTRdfoFgdGSeRSvVDNnVqU_i6KHkatpnxHQj19ukVutwsPNp7k1UZsK7Yc3__8tfIin9tnjWkkDNSThu3W2BVu2zTCAOCJJk82XnFYL7y7pUE_f_krI7NPsEGZpZ7qEytMxllEnhncnAhIiabKWbseSUKF1VX8PQHKIyW-yTPBbvKyjbuIu2gYNGQfWo8in9L3cx7kQBIaRFbC7sTY0WDZhYRxoo" alt="Moto X3M Canyon" class="w-full h-full object-cover" data-stitch-original-src="d31b55744d69481f===../../images/game_moto_x3m.jpg">
+                <span data-design-text-token="label-sm" class="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm">MỚI</span>
+              </div>
+              <header class="flex flex-col gap-1 px-1 flex-1 justify-between">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Moto X3M Canyon</h3>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Đua xe</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">11.8K chơi</span>
+                </div>
+              </header>
+            </a>
+
+            <!-- Game Card 3 -->
+            <a href="#play-sky-striker" data-game-card data-title="Sky Striker Ace" data-genre="Bắn súng" data-players="9.6K" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="game-card group h-full rounded-lg bg-light-surface-container-lowest p-3 shadow-sm hover:shadow-lg transition-transform duration-state-change ease-state-change hover:-translate-y-1 flex flex-col gap-2.5">
+              <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBdV8rRVfuA7bW1u_TJAfX959pUuyOb2BQsSiqDYhZuhqVhfD4SC1ES8P6iREiyC3j6M-1VXH-Gpzz4v13gRGInANRKSMeV61PZFZ7tGWnuzfwig8Mhp_d1dTjKz8fctj3EcceLd5UPzhBtuwidjkJY4TGmmua41SS8Qyzbiq_gevnCG6SqO13vY3hlfOVD7fRbpa_omY1r2XVhH9c-cul0EnvY0dCWY_nk6OYk9JAKT6t2JixHaYkyOg" alt="Sky Striker Ace" class="w-full h-full object-cover" data-stitch-original-src="a65cb492e76d46a1===../../images/game_sky_striker.jpg">
+              </div>
+              <header class="flex flex-col gap-1 px-1 flex-1 justify-between">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Sky Striker Ace</h3>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Bắn súng</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">9.6K chơi</span>
+                </div>
+              </header>
+            </a>
+
+            <!-- Game Card 4 -->
+            <a href="#play-dungeon-dash" data-game-card data-title="Dungeon Dash Quest" data-genre="Phiêu lưu" data-players="8.3K" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="game-card group h-full rounded-lg bg-light-surface-container-lowest p-3 shadow-sm hover:shadow-lg transition-transform duration-state-change ease-state-change hover:-translate-y-1 flex flex-col gap-2.5">
+              <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBNHIVaPxiBqfT2SMQVDsxDqBa_7GqgTN9aEd4n6HZKaVRlMGL3sfq7pAPlb_G3tDQPl6JiDbbqsbz1cfC0S01aZKjYgvXy5NTSxmupe785IhpPvDD-nkhlI10LEITcJz8vB3U31TffG3IN8iJPSuWQ4C0M4wfeCZ73-dXwkAaQlim-0yenvvcubbFrn9-qmyr_okpTXTSPWDGRDatVJB0uzW4By4TtGYUdtol7en5OmV6Jls0933Ft8VHU" alt="Dungeon Dash Quest" class="w-full h-full object-cover" data-stitch-original-src="82fa23e316761715===../../images/game_dungeon_dash.jpg">
+                <span data-design-text-token="label-sm" class="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm">MỚI</span>
+              </div>
+              <header class="flex flex-col gap-1 px-1 flex-1 justify-between">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Dungeon Dash Quest</h3>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Phiêu lưu</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">8.3K chơi</span>
+                </div>
+              </header>
+            </a>
+
+            <!-- Game Card 5 -->
+            <a href="#play-pixel-soccer" data-game-card data-title="Soccer Legends 2P" data-genre="2 Người chơi" data-players="15.1K" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="game-card group h-full rounded-lg bg-light-surface-container-lowest p-3 shadow-sm hover:shadow-lg transition-transform duration-state-change ease-state-change hover:-translate-y-1 flex flex-col gap-2.5">
+              <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBn-Oqi1U_VakI9jb-t9RBNpN5wow9JJK0wQ6Atho0lRoZAtfylg-AptLQWjsEY5LX8_WmDZM4hwaMOvAWJaoUzUbCtZTY2S8ikm8wK82_R13nvLBo3RoT2Z7UqQgT6lHXKFWjir7XZr4TIdQ3jjUQeZmrCsRdXTKs0ILu5u53UG6vzcQ0m0qheR4YVFQHUQYkLYdJwIr8DM0JT7J2A3hSOwVGjQPHTrTuiwVvYvfcCOw5NW-gqE6pVs03n" alt="Soccer Legends 2P" class="w-full h-full object-cover" data-stitch-original-src="31bc3eacaf5b9862===../../images/game_pixel_soccer.jpg">
+                <span data-design-text-token="label-sm" class="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-accent text-on-accent font-label text-label-sm shadow-sm">2P</span>
+              </div>
+              <header class="flex flex-col gap-1 px-1 flex-1 justify-between">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Soccer Legends 2P</h3>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Thể thao • 2P</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">15.1K chơi</span>
+                </div>
+              </header>
+            </a>
+
+            <!-- Game Card 6 -->
+            <a href="#play-block-blast" data-game-card data-title="Prism Block Blast" data-genre="Giải đố" data-players="19.5K" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="game-card group h-full rounded-lg bg-light-surface-container-lowest p-3 shadow-sm hover:shadow-lg transition-transform duration-state-change ease-state-change hover:-translate-y-1 flex flex-col gap-2.5">
+              <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCqhS0tWI1syUrPkjaQmJ2_k2OaB03h57pHOnfae5qeyLv4Xdyo3CzieQxmUGOoqXC3uGr7bGFoCzBOxmSmtxAkHbuHd6i6dEqHh8OPnI71i7Zw7jE0bbDeYMG4U6L2L_2ZmunPdtSOb6E2EkfQl1tiBiYT9nI0PtMKMSTNHYX3yFfSssYULiSsEOIF0SOAQ5vFBgQG8JKLS8dPdpPbgo1uxUbjQl6kovb3aaQuvS67_hgoIITyMqJjaFM" alt="Prism Block Blast" class="w-full h-full object-cover" data-stitch-original-src="b658cecb741281f2===../../images/game_block_blast.jpg">
+                <span data-design-text-token="label-sm" class="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-accent text-on-accent font-label text-label-sm shadow-sm">HOT</span>
+              </div>
+              <header class="flex flex-col gap-1 px-1 flex-1 justify-between">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Prism Block Blast</h3>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Giải đố</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">19.5K chơi</span>
+                </div>
+              </header>
+            </a>
+
+            <!-- Game Card 7 -->
+            <a href="#play-zombie-defense" data-game-card data-title="Rooftop Defenders" data-genre="Bắn súng" data-players="7.4K" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="game-card group h-full rounded-lg bg-light-surface-container-lowest p-3 shadow-sm hover:shadow-lg transition-transform duration-state-change ease-state-change hover:-translate-y-1 flex flex-col gap-2.5">
+              <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBMBXPEg-KzevgVGhfpjHUPb-fk47jwo8oNyRWzzfHrtUK4ZLz6CLtfqdT5fHtPzCFwVpYz34uZHHkfYXN8RJZLazFlLxv_2ptuDj75UZMU_Q8OR7HVaSTRQkFzyp-DyEpxm5HqwhtlH8cOENZS-WSLqsj8CYb6ms8WgdvAtB7PjFxmfs4wQtV3Q0L6dAWLt1tzfUvgipvHhQfEw_Yy0zw6hdgUKv95t99SkUpmCqRysT8ASdqVgsUEmSd9NA" alt="Rooftop Defenders" class="w-full h-full object-cover" data-stitch-original-src="2ed1db73da3bb36f===../../images/game_zombie_defense.jpg">
+              </div>
+              <header class="flex flex-col gap-1 px-1 flex-1 justify-between">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Rooftop Defenders</h3>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Bắn súng</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">7.4K chơi</span>
+                </div>
+              </header>
+            </a>
+
+            <!-- Game Card 8 -->
+            <a href="#play-cozy-farm" data-game-card data-title="Sunny Valley Farm" data-genre="Giải đố" data-players="6.2K" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="game-card group h-full rounded-lg bg-light-surface-container-lowest p-3 shadow-sm hover:shadow-lg transition-transform duration-state-change ease-state-change hover:-translate-y-1 flex flex-col gap-2.5">
+              <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBNWwLyRarnm6YPuRku2IhEo6lGfWiIqrh4Sv2fTE5wN06XKDjuWHJtZMh1ljz1aVwb0yUQnx_RXqT-sWGHNEkjNMK_FnGP2sA3IMVAvPMImmU0T8_OiqWbwQiddplNNSKDAwJd9BkayJlpkHmYW3v_kNA0JLcVX9aaEfu4W1cALS3EWf0Zb0IYtjlGCqnKo0LFV50FfR8jjIvEkEH4x9IB_oPzJtmZjp_wTcnGoBqdIOWMpCB-8Ww" alt="Sunny Valley Farm" class="w-full h-full object-cover" data-stitch-original-src="9cc3c3be51f76a99===../../images/game_cozy_farm.jpg">
+                <span data-design-text-token="label-sm" class="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm">MỚI</span>
+              </div>
+              <header class="flex flex-col gap-1 px-1 flex-1 justify-between">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Sunny Valley Farm</h3>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Giải đố</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">6.2K chơi</span>
+                </div>
+              </header>
+            </a>
+          </div>
+
+          <p id="empty-state-msg" class="hidden py-8 text-center font-body text-body-md text-light-on-surface-variant">
+            Không tìm thấy trò chơi phù hợp. Hãy thử từ khóa hoặc thể loại khác.
+          </p>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Instant-Play Modal Preview -->
+  <div id="play-modal" class="hidden fixed inset-0 z-50 bg-light-scrim/60 flex items-center justify-center p-gutter-md" role="dialog" aria-modal="true" aria-labelledby="modal-game-title">
+    <div class="w-full max-w-lg rounded-lg bg-light-surface-container-lowest p-gutter-lg shadow-xl flex flex-col gap-4">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-game-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Đang khởi chạy trò chơi</h3>
+        <button id="close-modal-btn" type="button" aria-label="Đóng" class="w-9 h-9 rounded-md bg-light-surface-container-low text-light-on-surface flex items-center justify-center hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <img id="modal-game-img" src="../images/11c2bd126a3c.jpg" alt class="w-full aspect-video rounded-md object-cover bg-light-surface-container" data-stitch-original-src="d1a7df889c74ebcf===../../images/hero_neon_drift.jpg">
+      <p id="modal-game-meta" data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Sẵn sàng chơi ngay trên trình duyệt — không cần cài đặt.</p>
+      <div class="flex justify-end gap-3">
+        <button id="modal-cancel-btn" type="button" class="px-4 py-2 rounded-md bg-light-surface-container-low text-light-on-surface font-label text-label-lg">Quay lại</button>
+        <button type="button" class="px-5 py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg">Vào trận ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <script data-stitch-original-script="d1a7df889c74ebcf===../../images/hero_neon_drift.jpg|||3875329f5114e833===../../images/game_smash_karts.jpg|||a65cb492e76d46a1===../../images/game_sky_striker.jpg|||d1a7df889c74ebcf===../../images/hero_neon_drift.jpg|||d1a7df889c74ebcf===../../images/hero_neon_drift.jpg">
+    (function () {
+      const heroData = [
+        {
+          title: "Neon Drift 2099",
+          meta: "18.4K đang chơi",
+          desc: "Lướt qua các cung đường ven biển tương lai với tốc độ ánh sáng, không cần tải về.",
+          img: "../images/11c2bd126a3c.jpg"
+        },
+        {
+          title: "Smash Karts Arena",
+          meta: "14.2K đang chơi",
+          desc: "Đua xe kart 3D nhiều người chơi, nhặt vũ khí và hạ gục đối thủ trên đấu trường đảo nhiệt đới.",
+          img: "../images/e62d7bbb2714.jpg"
+        },
+        {
+          title: "Sky Striker Ace",
+          meta: "9.6K đang chơi",
+          desc: "Điều khiển chiến đấu cơ phản lực qua các tầng mây vàng và hoàn thành nhiệm vụ không chiến.",
+          img: "https://lh3.googleusercontent.com/aida/ALJJyrBdV8rRVfuA7bW1u_TJAfX959pUuyOb2BQsSiqDYhZuhqVhfD4SC1ES8P6iREiyC3j6M-1VXH-Gpzz4v13gRGInANRKSMeV61PZFZ7tGWnuzfwig8Mhp_d1dTjKz8fctj3EcceLd5UPzhBtuwidjkJY4TGmmua41SS8Qyzbiq_gevnCG6SqO13vY3hlfOVD7fRbpa_omY1r2XVhH9c-cul0EnvY0dCWY_nk6OYk9JAKT6t2JixHaYkyOg"
+        }
+      ];
+
+      const heroImg = document.getElementById("hero-img");
+      const heroTitle = document.getElementById("hero-title");
+      const heroMeta = document.getElementById("hero-meta");
+      const heroDesc = document.getElementById("hero-desc");
+      const switchBtns = document.querySelectorAll(".hero-switch-btn");
+
+      switchBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.getAttribute("data-hero-switch"));
+          const item = heroData[idx];
+          if (!item) return;
+          heroImg.src = item.img;
+          heroImg.alt = item.title;
+          heroTitle.textContent = item.title;
+          heroMeta.textContent = item.meta;
+          heroDesc.textContent = item.desc;
+          switchBtns.forEach((b) => {
+            b.classList.remove("bg-light-secondary-container/60");
+            b.classList.add("bg-light-surface-container-low");
+          });
+          btn.classList.remove("bg-light-surface-container-low");
+          btn.classList.add("bg-light-secondary-container/60");
+        });
+      });
+
+      const filterChips = document.querySelectorAll(".filter-chip");
+      const genreNavBtns = document.querySelectorAll(".genre-nav-btn");
+      const gameCards = document.querySelectorAll("[data-game-card]");
+      const searchInput = document.getElementById("search-input-01");
+      const visibleCountLabel = document.getElementById("visible-count-label");
+      const emptyStateMsg = document.getElementById("empty-state-msg");
+
+      let activeGenre = "Tất cả";
+
+      function applyFilters() {
+        const query = (searchInput.value || "").trim().toLowerCase();
+        let shown = 0;
+        gameCards.forEach((card) => {
+          const genre = card.getAttribute("data-genre") || "";
+          const title = (card.getAttribute("data-title") || "").toLowerCase();
+          const matchGenre = activeGenre === "Tất cả" || genre === activeGenre;
+          const matchQuery = !query || title.includes(query) || genre.toLowerCase().includes(query);
+          if (matchGenre && matchQuery) {
+            card.classList.remove("hidden");
+            shown += 1;
+          } else {
+            card.classList.add("hidden");
+          }
+        });
+        visibleCountLabel.textContent = shown + " trò chơi";
+        if (shown === 0) {
+          emptyStateMsg.classList.remove("hidden");
+        } else {
+          emptyStateMsg.classList.add("hidden");
+        }
+      }
+
+      function setActiveGenre(genre) {
+        activeGenre = genre;
+        filterChips.forEach((chip) => {
+          const isMatch = chip.getAttribute("data-filter") === genre;
+          chip.setAttribute("aria-pressed", isMatch ? "true" : "false");
+          if (isMatch) {
+            chip.classList.remove("bg-light-surface-container-lowest", "text-light-on-surface");
+            chip.classList.add("bg-light-primary", "text-light-on-primary");
+          } else {
+            chip.classList.remove("bg-light-primary", "text-light-on-primary");
+            chip.classList.add("bg-light-surface-container-lowest", "text-light-on-surface");
+          }
+        });
+        applyFilters();
+      }
+
+      filterChips.forEach((chip) => {
+        chip.addEventListener("click", () => {
+          setActiveGenre(chip.getAttribute("data-filter") || "Tất cả");
+        });
+      });
+
+      genreNavBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setActiveGenre(btn.getAttribute("data-genre-nav") || "Tất cả");
+        });
+      });
+
+      searchInput.addEventListener("input", applyFilters);
+      document.getElementById("portal-search-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        applyFilters();
+      });
+
+      const playModal = document.getElementById("play-modal");
+      const modalTitle = document.getElementById("modal-game-title");
+      const modalImg = document.getElementById("modal-game-img");
+      const modalMeta = document.getElementById("modal-game-meta");
+
+      function openPlayModal(title, img, meta) {
+        modalTitle.textContent = title;
+        modalImg.src = img;
+        modalImg.alt = title;
+        modalMeta.textContent = meta;
+        playModal.classList.remove("hidden");
+      }
+
+      function closePlayModal() {
+        playModal.classList.add("hidden");
+      }
+
+      document.getElementById("hero-play-btn").addEventListener("click", () => {
+        openPlayModal(heroTitle.textContent, heroImg.src, heroMeta.textContent + " • Sẵn sàng chơi ngay trên trình duyệt.");
+      });
+
+      gameCards.forEach((card) => {
+        card.addEventListener("click", (e) => {
+          e.preventDefault();
+          const img = card.querySelector("img");
+          openPlayModal(
+            card.getAttribute("data-title"),
+            img ? img.src : "../images/11c2bd126a3c.jpg",
+            card.getAttribute("data-genre") + " • " + card.getAttribute("data-players") + " đang chơi"
+          );
+        });
+      });
+
+      document.getElementById("random-game-btn").addEventListener("click", () => {
+        const list = Array.from(gameCards);
+        const pick = list[Math.floor(Math.random() * list.length)];
+        const img = pick.querySelector("img");
+        openPlayModal(
+          pick.getAttribute("data-title"),
+          img ? img.src : "../images/11c2bd126a3c.jpg",
+          "Gợi ý ngẫu nhiên • " + pick.getAttribute("data-genre")
+        );
+      });
+
+      document.getElementById("close-modal-btn").addEventListener("click", closePlayModal);
+      document.getElementById("modal-cancel-btn").addEventListener("click", closePlayModal);
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,76 @@
+<!-- variant: Primary -->
+<div class="flex flex-wrap items-center gap-6">
+      <div class="flex flex-col items-center gap-2">
+        <span class="text-label-sm text-light-outline">Default</span>
+        <!-- COMPONENT: button-primary -->
+        <button
+          data-component-id="button-primary"
+          data-component-type="button"
+          data-component-variant="primary"
+          type="button"
+          class="inline-flex items-center justify-center px-5 py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-light-primary-container transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+        >
+          <span data-design-text-token="label-lg">Chơi ngay</span>
+        </button>
+      </div>
+
+      <div class="flex flex-col items-center gap-2">
+        <span class="text-label-sm text-light-outline">Secondary</span>
+        <!-- COMPONENT: button-secondary -->
+        <button
+          data-component-id="button-secondary"
+          data-component-type="button"
+          data-component-variant="secondary"
+          type="button"
+          class="inline-flex items-center justify-center px-5 py-2.5 rounded-md bg-light-secondary-container text-light-on-secondary-container font-label text-label-lg hover:bg-light-surface-variant transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+        >
+          <span data-design-text-token="label-lg">Xem thêm</span>
+        </button>
+      </div>
+
+      <div class="flex flex-col items-center gap-2">
+        <span class="text-label-sm text-light-outline">Disabled</span>
+        <!-- COMPONENT: button-primary-disabled -->
+        <button
+          data-component-id="button-primary-disabled"
+          data-component-type="button"
+          data-component-variant="primary"
+          type="button"
+          disabled
+          class="inline-flex items-center justify-center px-5 py-2.5 rounded-md bg-light-surface-container-high text-light-outline font-label text-label-lg cursor-not-allowed opacity-60"
+        >
+          <span data-design-text-token="label-lg">Đang bảo trì</span>
+        </button>
+      </div>
+    </div>
+
+<!-- variant: Icon -->
+<div class="flex flex-wrap items-center gap-6">
+      <!-- COMPONENT: button-icon -->
+      <button
+        data-component-id="button-icon"
+        data-component-type="button"
+        data-component-variant="icon"
+        type="button"
+        aria-label="Lưu game yêu thích"
+        class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+      >
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">favorite</span>
+      </button>
+    </div>
+
+<!-- variant: With Icon -->
+<div class="flex flex-wrap items-center gap-6">
+      <!-- COMPONENT: button-with-icon -->
+      <button
+        data-component-id="button-with-icon"
+        data-component-type="button"
+        data-component-variant="with-icon"
+        type="button"
+        class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-light-primary-container transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+      >
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+        <span data-design-text-token="label-lg">Chơi ngay</span>
+      </button>
+    </div>
+

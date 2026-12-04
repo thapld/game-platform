@@ -1,0 +1,20 @@
+node_modules/
+.env*
+!.env.example
+# Raw Stitch exports (2-10MB each, base64 images inline). Keep *.stripped.html + images/.
+design/stitch/*/node_*.html
+!design/stitch/*/node_*.stripped.html
+design/stitch/design-system.json
+design/stitch/project.json
+design/stitch/.screens
+
+# Workspace output
+.next/
+.turbo/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+e2e/test-results/
+e2e/playwright-report/
+e2e/visual-report/

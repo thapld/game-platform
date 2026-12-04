@@ -1,0 +1,348 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kinetic Play — Trang chủ (Mobile)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b757d5405368f6e0===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#D97706',
+        'on-accent': '#2A2A2A',
+        'light-primary': '#003626',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#184E3B',
+        'light-on-primary-container': '#89BEA6',
+        'light-secondary': '#4F6359',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CFE5D8',
+        'light-on-secondary-container': '#53675D',
+        'light-tertiary': '#4E211E',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#693733',
+        'light-on-tertiary-container': '#E6A29B',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8FAF6',
+        'light-on-background': '#191C1A',
+        'light-surface': '#F8FAF6',
+        'light-surface-dim': '#D9DAD7',
+        'light-surface-bright': '#F8FAF6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F4F1',
+        'light-surface-container': '#EDEEEB',
+        'light-surface-container-high': '#E7E9E5',
+        'light-surface-container-highest': '#E1E3E0',
+        'light-on-surface': '#191C1A',
+        'light-surface-variant': '#DCE5DE',
+        'light-on-surface-variant': '#404944',
+        'light-outline': '#707974',
+        'light-outline-variant': '#C0C9C2',
+        'light-inverse-surface': '#2E312F',
+        'light-inverse-on-surface': '#F0F1EE',
+        'light-inverse-primary': '#9CD2B9',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#9CD2B9',
+        'dark-on-primary': '#003827',
+        'dark-primary-container': '#184E3B',
+        'dark-on-primary-container': '#89BEA6',
+        'dark-secondary': '#B6CCBF',
+        'dark-on-secondary': '#21342C',
+        'dark-secondary-container': '#374B42',
+        'dark-on-secondary-container': '#A5BAAE',
+        'dark-tertiary': '#FCB5AE',
+        'dark-on-tertiary': '#502320',
+        'dark-tertiary-container': '#693733',
+        'dark-on-tertiary-container': '#E6A29B',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111412',
+        'dark-on-background': '#E1E3E0',
+        'dark-surface': '#111412',
+        'dark-surface-dim': '#111412',
+        'dark-surface-bright': '#373A38',
+        'dark-surface-container-lowest': '#0C0F0D',
+        'dark-surface-container-low': '#191C1A',
+        'dark-surface-container': '#1D201E',
+        'dark-surface-container-high': '#282B29',
+        'dark-surface-container-highest': '#333533',
+        'dark-on-surface': '#E1E3E0',
+        'dark-surface-variant': '#404944',
+        'dark-on-surface-variant': '#C0C9C2',
+        'dark-outline': '#8A938D',
+        'dark-outline-variant': '#404944',
+        'dark-inverse-surface': '#E1E3E0',
+        'dark-inverse-on-surface': '#2E312F',
+        'dark-inverse-primary': '#346853',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Chivo"', 'sans-serif'],
+        'headline': ['"Chivo"', 'sans-serif'],
+        'title': ['"Outfit"', 'sans-serif'],
+        'body': ['"Outfit"', 'sans-serif'],
+        'label': ['"Outfit"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Chivo:wght@700&amp;family=Outfit:wght@400;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+
+  <div class="min-h-screen flex flex-col bg-light-surface pb-20">
+
+    <!-- Sticky Mobile Header -->
+    <header class="sticky top-0 z-20 bg-light-surface/95 px-4 py-3 flex flex-col gap-3 shadow-sm">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
+            <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">stadia_controller</span>
+          </div>
+          <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Kinetic Play</span>
+        </div>
+
+        <a href="../player-profile-mobile/PlayerProfileMobile.html" class="inline-flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-light-surface-container-lowest shadow-sm">
+          <span class="w-6 h-6 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-label text-label-sm">MK</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Lv.14</span>
+        </a>
+      </div>
+
+      <!-- COMPONENT: searchbar-standard -->
+      <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="relative flex items-center w-full rounded-full bg-light-surface-container-lowest px-3.5 py-2 shadow-sm">
+        <input id="mobile-search-input" type="search" aria-label="Tìm kiếm trò chơi" placeholder="Tìm game đua xe, bắn súng..." class="w-full bg-transparent border-none p-0 pr-7 text-body-md text-light-on-surface placeholder:text-light-outline focus:ring-0">
+        <button type="submit" aria-label="Tìm kiếm" class="inline-flex items-center justify-center text-light-on-surface-variant">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">search</span>
+        </button>
+      </form>
+    </header>
+
+    <!-- Main Mobile Content -->
+    <main class="flex-1 px-4 py-4 flex flex-col gap-5">
+
+      <!-- Mobile Hero Spotlight -->
+      <section aria-label="Trò chơi nổi bật" class="relative rounded-lg overflow-hidden bg-light-surface-container-lowest shadow-md min-h-[210px] flex flex-col justify-end">
+        <img src="../images/11c2bd126a3c.jpg" alt="Neon Drift 2099" class="absolute inset-0 w-full h-full object-cover" data-stitch-original-src="d1a7df889c74ebcf===../../images/hero_neon_drift.jpg">
+        <div class="absolute inset-0 bg-gradient-to-t from-light-scrim/85 via-light-scrim/35 to-transparent"></div>
+        <div class="relative z-10 p-4 flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <span data-design-text-token="label-sm" class="px-2.5 py-0.5 rounded-full bg-accent text-on-accent font-label text-label-sm">Đang hot</span>
+            <span data-design-text-token="mono-sm" class="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface font-mono text-mono-sm tabular-nums">18.4K chơi</span>
+          </div>
+          <h1 data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-light-on-primary text-balance">Neon Drift 2099</h1>
+          <div class="pt-1">
+            <!-- COMPONENT: button-primary -->
+            <a href="../game-play-mobile/NeonDriftPlayMobile.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-md shadow-sm">
+              <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+              <span data-design-text-token="label-md">Chơi ngay</span>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Horizontal Genre Filter Chips -->
+      <section aria-label="Thể loại" class="flex items-center gap-2 overflow-x-auto pb-1">
+        <button data-filter="Tất cả" aria-pressed="true" type="button" class="m-filter-chip shrink-0 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-md shadow-sm">
+          <span data-design-text-token="label-md">Tất cả</span>
+        </button>
+        <button data-filter="Hành động" aria-pressed="false" type="button" class="m-filter-chip shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm">
+          <span data-design-text-token="label-md">Hành động</span>
+        </button>
+        <button data-filter="Đua xe" aria-pressed="false" type="button" class="m-filter-chip shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm">
+          <span data-design-text-token="label-md">Đua xe</span>
+        </button>
+        <button data-filter="Giải đố" aria-pressed="false" type="button" class="m-filter-chip shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm">
+          <span data-design-text-token="label-md">Giải đố</span>
+        </button>
+        <button data-filter="Bắn súng" aria-pressed="false" type="button" class="m-filter-chip shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm">
+          <span data-design-text-token="label-md">Bắn súng</span>
+        </button>
+      </section>
+
+      <!-- 2-Column Mobile Game Grid -->
+      <section class="flex flex-col gap-3">
+        <div class="flex items-baseline justify-between">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Đang thịnh hành</h2>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">6 game</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 items-stretch">
+          <a href="../game-play-mobile/NeonDriftPlayMobile.html" data-m-card data-genre="Hành động" data-title="Smash Karts" class="h-full rounded-lg bg-light-surface-container-lowest p-2 shadow-sm flex flex-col gap-2">
+            <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+              <img src="../images/e62d7bbb2714.jpg" alt="Smash Karts Arena" class="w-full h-full object-cover" data-stitch-original-src="3875329f5114e833===../../images/game_smash_karts.jpg">
+              <span data-design-text-token="label-sm" class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-accent text-on-accent font-label text-label-sm">HOT</span>
+            </div>
+            <div class="px-1 flex flex-col gap-0.5">
+              <h3 data-design-text-token="label-lg" class="font-title text-label-lg text-light-on-surface truncate">Smash Karts</h3>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">14.2K chơi</span>
+            </div>
+          </a>
+
+          <a href="../game-play-mobile/NeonDriftPlayMobile.html" data-m-card data-genre="Đua xe" data-title="Moto X3M" class="h-full rounded-lg bg-light-surface-container-lowest p-2 shadow-sm flex flex-col gap-2">
+            <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+              <img src="../images/866e282b9b46.jpg" alt="Moto X3M Canyon" class="w-full h-full object-cover" data-stitch-original-src="d23ed7923d2195a5===../../images/game_moto_x3m.jpg">
+              <span data-design-text-token="label-sm" class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm">MỚI</span>
+            </div>
+            <div class="px-1 flex flex-col gap-0.5">
+              <h3 data-design-text-token="label-lg" class="font-title text-label-lg text-light-on-surface truncate">Moto X3M</h3>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">11.8K chơi</span>
+            </div>
+          </a>
+
+          <a href="../game-play-mobile/NeonDriftPlayMobile.html" data-m-card data-genre="Giải đố" data-title="Prism Block" class="h-full rounded-lg bg-light-surface-container-lowest p-2 shadow-sm flex flex-col gap-2">
+            <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+              <img src="../images/bb5b21036298.jpg" alt="Prism Block Blast" class="w-full h-full object-cover" data-stitch-original-src="20a0d55c75a4c760===../../images/game_block_blast.jpg">
+            </div>
+            <div class="px-1 flex flex-col gap-0.5">
+              <h3 data-design-text-token="label-lg" class="font-title text-label-lg text-light-on-surface truncate">Prism Block</h3>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">19.5K chơi</span>
+            </div>
+          </a>
+
+          <a href="../game-play-mobile/NeonDriftPlayMobile.html" data-m-card data-genre="Bắn súng" data-title="Sky Striker" class="h-full rounded-lg bg-light-surface-container-lowest p-2 shadow-sm flex flex-col gap-2">
+            <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+              <img src="../images/d04d2a8ab61e.jpg" alt="Sky Striker Ace" class="w-full h-full object-cover" data-stitch-original-src="a67374233c5c7dba===../../images/game_sky_striker.jpg">
+            </div>
+            <div class="px-1 flex flex-col gap-0.5">
+              <h3 data-design-text-token="label-lg" class="font-title text-label-lg text-light-on-surface truncate">Sky Striker</h3>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">9.6K chơi</span>
+            </div>
+          </a>
+
+          <a href="../game-play-mobile/NeonDriftPlayMobile.html" data-m-card data-genre="Hành động" data-title="Soccer 2P" class="h-full rounded-lg bg-light-surface-container-lowest p-2 shadow-sm flex flex-col gap-2">
+            <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+              <img src="../images/469394c59773.jpg" alt="Soccer Legends 2P" class="w-full h-full object-cover" data-stitch-original-src="88ffeebebc856211===../../images/game_pixel_soccer.jpg">
+            </div>
+            <div class="px-1 flex flex-col gap-0.5">
+              <h3 data-design-text-token="label-lg" class="font-title text-label-lg text-light-on-surface truncate">Soccer 2P</h3>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">15.1K chơi</span>
+            </div>
+          </a>
+
+          <a href="../game-play-mobile/NeonDriftPlayMobile.html" data-m-card data-genre="Giải đố" data-title="Sunny Farm" class="h-full rounded-lg bg-light-surface-container-lowest p-2 shadow-sm flex flex-col gap-2">
+            <div class="relative w-full aspect-video rounded-md overflow-hidden bg-light-surface-container">
+              <img src="../images/48e4af0a92ed.jpg" alt="Sunny Valley Farm" class="w-full h-full object-cover" data-stitch-original-src="bbc3b19c583d95dc===../../images/game_cozy_farm.jpg">
+            </div>
+            <div class="px-1 flex flex-col gap-0.5">
+              <h3 data-design-text-token="label-lg" class="font-title text-label-lg text-light-on-surface truncate">Sunny Farm</h3>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">6.2K chơi</span>
+            </div>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Mobile Navigation -->
+    <nav aria-label="Điều hướng di động" class="fixed bottom-0 inset-x-0 z-30 bg-light-surface-container-lowest shadow-lg px-4 py-2 flex items-center justify-around">
+      <a href="KineticPlayHomeMobile.html" class="flex flex-col items-center gap-0.5 px-3 py-1 rounded-md text-light-primary">
+        <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Trang chủ</span>
+      </a>
+      <a href="../game-play-mobile/NeonDriftPlayMobile.html" class="flex flex-col items-center gap-0.5 px-3 py-1 rounded-md text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">local_fire_department</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Thịnh hành</span>
+      </a>
+      <a href="../player-profile-mobile/PlayerProfileMobile.html" class="flex flex-col items-center gap-0.5 px-3 py-1 rounded-md text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">person</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Hồ sơ</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      const chips = document.querySelectorAll(".m-filter-chip");
+      const cards = document.querySelectorAll("[data-m-card]");
+      const input = document.getElementById("mobile-search-input");
+      let activeGenre = "Tất cả";
+
+      function filter() {
+        const q = (input.value || "").trim().toLowerCase();
+        cards.forEach((c) => {
+          const g = c.getAttribute("data-genre");
+          const t = (c.getAttribute("data-title") || "").toLowerCase();
+          const show = (activeGenre === "Tất cả" || g === activeGenre) && (!q || t.includes(q));
+          c.classList.toggle("hidden", !show);
+        });
+      }
+
+      chips.forEach((chip) => {
+        chip.addEventListener("click", () => {
+          activeGenre = chip.getAttribute("data-filter") || "Tất cả";
+          chips.forEach((ch) => {
+            const on = ch === chip;
+            ch.setAttribute("aria-pressed", on ? "true" : "false");
+            ch.classList.toggle("bg-light-primary", on);
+            ch.classList.toggle("text-light-on-primary", on);
+            ch.classList.toggle("bg-light-surface-container-lowest", !on);
+            ch.classList.toggle("text-light-on-surface", !on);
+          });
+          filter();
+        });
+      });
+      input.addEventListener("input", filter);
+    })();
+  </script>
+
+
+</body></html>

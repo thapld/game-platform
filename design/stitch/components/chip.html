@@ -1,0 +1,41 @@
+<!-- variant: Action & Filter -->
+<div class="flex flex-wrap items-center gap-3">
+      <!-- COMPONENT: chip-action -->
+      <button
+        data-component-id="chip-action"
+        data-component-type="chip"
+        data-component-variant="action"
+        type="button"
+        class="inline-flex items-center px-4 py-1.5 rounded-full bg-light-surface-container-low text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change"
+      >
+        <span data-design-text-token="label-md">Tất cả game</span>
+      </button>
+
+      <!-- COMPONENT: chip-filter-selected -->
+      <button
+        data-component-id="chip-filter-selected"
+        data-component-type="chip"
+        data-component-variant="filter"
+        aria-pressed="true"
+        type="button"
+        class="inline-flex items-center px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-md shadow-sm transition-colors duration-state-change ease-state-change"
+      >
+        <span data-design-text-token="label-md">Đang thịnh hành</span>
+      </button>
+    </div>
+
+<!-- variant: With Icon -->
+<div class="flex flex-wrap items-center gap-3">
+      <!-- COMPONENT: chip-with-icon -->
+      <button
+        data-component-id="chip-with-icon"
+        data-component-type="chip"
+        data-component-variant="with-icon"
+        type="button"
+        class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-md shadow-sm hover:bg-light-secondary-container hover:text-light-on-secondary-container transition-colors duration-state-change ease-state-change"
+      >
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">bolt</span>
+        <span data-design-text-token="label-md">Hành động</span>
+      </button>
+    </div>
+
