@@ -16,11 +16,11 @@ export const manifestSchema = z.strictObject({
 });
 
 export type Manifest = z.infer<typeof manifestSchema>;
-export type HostingConfig = { portalOrigin: string; apiOrigin: string; sdkUrl: string };
+export type HostingConfig = { portalOrigin: string; sdkUrl: string };
 
 export function validateHostingConfig(config: HostingConfig) {
   const sdk = new URL(config.sdkUrl);
-  if (!isOrigin(config.portalOrigin) || !isOrigin(config.apiOrigin)
+  if (!isOrigin(config.portalOrigin)
       || !isOrigin(sdk.origin) || sdk.username || sdk.password || sdk.hash || sdk.search
       || /[';,\s]/.test(config.sdkUrl) || sdk.href !== config.sdkUrl) {
     throw new Error('Invalid hosting origins or SDK URL');
@@ -40,7 +40,8 @@ export function assetHeaders(path: string, manifest: Manifest, config: HostingCo
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': [
       `frame-ancestors ${config.portalOrigin}`,
-      `connect-src 'self' ${[...new Set([config.apiOrigin, ...manifest.backendOrigins.filter(isOrigin)])].join(' ')}`,
+      // Games reach portal APIs only through the host bridge (postMessage), never directly.
+      ["connect-src 'self'", ...new Set(manifest.backendOrigins.filter(isOrigin))].join(' '),
       `script-src 'self' ${config.sdkUrl} 'unsafe-eval' 'wasm-unsafe-eval'`,
       "object-src 'none'",
       "base-uri 'none'",

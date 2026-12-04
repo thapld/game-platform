@@ -1,11 +1,9 @@
 import { CreateBucketCommand, HeadBucketCommand, PutObjectCommand, S3ServiceException } from '@aws-sdk/client-s3';
-import { validateHostingConfig } from '@gp/hosting';
 import { readFile } from 'node:fs/promises';
-import { devConfig } from './config.js';
+import { edgeConfig } from './config.js';
 import { s3Client } from './s3.js';
 
-const config = devConfig();
-validateHostingConfig(config);
+const config = edgeConfig();
 const client = s3Client(config);
 const Bucket = config.bucket;
 const prefix = 'games/sample/demo/';

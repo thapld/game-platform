@@ -42,3 +42,23 @@ export async function studioRequest<T>(path = '', method = 'GET', body?: object)
   }
   return payload;
 }
+
+/** Posts a multipart form through the /api rewrite, reporting upload progress from 0 to 1. */
+export function studioUpload<T>(path: string, body: FormData, onProgress: (fraction: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', '/api/studio' + path);
+    request.responseType = 'json';
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    };
+    request.onload = () => {
+      const payload = request.response as (T & { message?: string; error?: string }) | null;
+      if (request.status >= 200 && request.status < 300 && payload) resolve(payload);
+      else reject(new StudioRequestError(payload?.message ?? payload?.error ?? 'Studio request failed', request.status));
+    };
+    request.onerror = () => reject(new StudioRequestError('Studio request failed', 0));
+    request.onabort = () => reject(new StudioRequestError('Studio request cancelled', 0));
+    request.send(body);
+  });
+}

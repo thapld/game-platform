@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +27,8 @@ export async function loginFixture(request: APIRequestContext, credentials: Cred
   expect(response.ok(), `Fixture sign-in returned ${response.status()}`).toBe(true);
 }
 
-export async function sampleArchive() {
+/** The sample build as a ZIP; `paddingBytes` adds a stored (uncompressed) random asset to make it larger. */
+export async function sampleArchive({ paddingBytes = 0 }: { paddingBytes?: number } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'gp-build-wave-'));
   const source = new URL('../../packages/sample-game/public/', import.meta.url);
   try {
@@ -35,7 +37,12 @@ export async function sampleArchive() {
     for (const asset of ['game.js', 'style.css']) {
       await writeFile(join(directory, asset), await readFile(new URL(asset, source)));
     }
-    await promisify(execFile)('zip', ['-q', 'fixture.zip', 'index.html', 'game.js', 'style.css'], { cwd: directory });
+    const files = ['index.html', 'game.js', 'style.css'];
+    if (paddingBytes > 0) {
+      await writeFile(join(directory, 'padding.bin'), randomBytes(paddingBytes));
+      files.push('padding.bin');
+    }
+    await promisify(execFile)('zip', ['-q', '-0', 'fixture.zip', ...files], { cwd: directory });
     return await readFile(join(directory, 'fixture.zip'));
   } finally {
     await rm(directory, { recursive: true, force: true });

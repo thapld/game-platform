@@ -7,10 +7,30 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const api = new URL(process.env.API_ORIGIN ?? 'http://localhost:4000').origin;
 
+// Rewritten /api requests are proxied with a clone of the body capped at 10 MB by default, and the
+// rest is silently dropped. Allow the API's build upload limit (MAX_BUILD_MB, default 30) plus 1 MB
+// for multipart framing so studio uploads arrive whole.
+const maxBuildMb = Number(process.env.MAX_BUILD_MB ?? 30);
+if (!Number.isSafeInteger(maxBuildMb) || maxBuildMb < 1 || maxBuildMb > 200) {
+  throw new Error('MAX_BUILD_MB must be an integer from 1 to 200');
+}
+const proxyClientMaxBodySize = (maxBuildMb + 1) * 1024 * 1024;
+
 export default createNextIntlPlugin()({
   devIndicators: false,
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  experimental: { agentUpgrade: false, proxyClientMaxBodySize },
+  async headers() {
+    // public/sdk/v1.js is rebuilt on every deploy under a stable URL, so caches revalidate quickly.
+    return [{
+      source: '/sdk/:file*',
+      headers: [
+        { key: 'Cache-Control', value: 'public, max-age=300, must-revalidate' },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
+      ],
+    }];
+  },
   async rewrites() {
     return [
       { source: '/api/auth/:path*', destination: `${api}/api/auth/:path*` },

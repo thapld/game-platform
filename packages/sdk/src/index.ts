@@ -1,6 +1,7 @@
-import { adError, message, type AdError, type AdPlacement, type GameEvent, type MessageTarget, type Settings, type SystemInfo } from '@gp/protocol';
+import { MAX_LAUNCH_MS, adError, message, type AdError, type AdPlacement, type GameEvent, type MessageTarget, type Settings, type SystemInfo } from '@gp/protocol';
 import { createBannerModule } from './banner.js';
 import { connect } from './connection.js';
+import { installErrorCapture } from './errors.js';
 import { createDataModule, type StorageLike } from './data.js';
 import { createLeaderboardModule } from './leaderboard.js';
 import { createUserModule } from './user.js';
@@ -8,6 +9,12 @@ import { createAchievementsModule } from './achievements.js';
 import { AdRequestError, createRpc } from './rpc.js';
 
 export { createRpc } from './rpc.js';
+
+export type GameSettings = Required<Settings>;
+
+function normalizeSettings(value: Settings): GameSettings {
+  return { muteAudio: value.muteAudio, disableChat: value.disableChat ?? false };
+}
 
 interface AdCallbacks {
   adStarted?: () => void;
@@ -28,12 +35,14 @@ export function createSdk({
 }) {
   let environment: 'local' | 'portal' | 'disabled' = 'disabled';
   let info: SystemInfo | undefined;
-  let settings: Settings = { muteAudio: false };
+  let settings: GameSettings = { muteAudio: false, disableChat: false };
   let initialization: Promise<void> | undefined;
   let rpc: ReturnType<typeof createRpc> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let gameplayActive = false;
-  const listeners = new Set<(value: Settings) => void>();
+  let loadingStartedAt: number | undefined;
+  let launchReported = false;
+  const listeners = new Set<(value: GameSettings) => void>();
   const forcedLocal = url.searchParams.get('useLocalSdk') === 'true';
   const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
   const simulatedError = adError.safeParse(url.searchParams.get('ad_error')).data;
@@ -50,9 +59,17 @@ export function createSdk({
   });
 
   function updateSettings(value: Settings) {
-    if (settings.muteAudio === value.muteAudio) return;
-    settings = value;
-    for (const listener of listeners) listener({ ...value });
+    const next = normalizeSettings(value);
+    if (settings.muteAudio === next.muteAudio && settings.disableChat === next.disableChat) return;
+    settings = next;
+    for (const listener of listeners) listener({ ...next });
+  }
+
+  function captureErrors() {
+    installErrorCapture(host, (error) => {
+      if (rpc) void rpc.request(message('game.error', error), 'game.ack').catch(() => undefined);
+      else report?.(`error (${error.kind}): ${error.message}`);
+    });
   }
 
   async function initialize() {
@@ -63,9 +80,10 @@ export function createSdk({
         const initial = await connection.request(message('sdk.init', {}), 'sdk.initialized');
         rpc = connection;
         info = initial.systemInfo;
-        settings = initial.settings;
+        settings = normalizeSettings(initial.settings);
         userModule.setAvailable(initial.userAccountAvailable ?? false);
         environment = 'portal';
+        captureErrors();
         return;
       } catch (error) {
         connection.close();
@@ -74,9 +92,13 @@ export function createSdk({
     }
     if (forcedLocal || isLocal) {
       info = { countryCode: 'ZZ', locale, device: 'desktop', applicationType: 'browser' };
-      settings = { muteAudio: url.searchParams.get('mute_audio') === 'true' };
+      settings = {
+        muteAudio: url.searchParams.get('mute_audio') === 'true',
+        disableChat: url.searchParams.get('disable_chat') === 'true',
+      };
       userModule.useLocal();
       environment = 'local';
+      captureErrors();
       report?.('init');
       return;
     }
@@ -92,8 +114,21 @@ export function createSdk({
     else report?.(event);
   }
 
+  function reportLaunch(ms: number) {
+    if (rpc) void rpc.request(message('game.launch', { ms }), 'game.ack').catch(() => undefined);
+    else report?.(`launch (${ms} ms)`);
+  }
+
   function gameEvent(event: GameEvent) {
     assertEnabled();
+    if (event === 'loadingStart') loadingStartedAt ??= performance.now();
+    if (event === 'loadingStop' && loadingStartedAt !== undefined && !launchReported) {
+      launchReported = true;
+      const ms = Math.round(performance.now() - loadingStartedAt);
+      const sent = sendEvent(event);
+      if (ms >= 0 && ms <= MAX_LAUNCH_MS) reportLaunch(ms);
+      return sent;
+    }
     if (event === 'gameplayStart') {
       gameplayActive = true;
       if (!heartbeat) {
@@ -130,7 +165,7 @@ export function createSdk({
         assertEnabled();
         return { ...settings };
       },
-      addSettingsChangeListener(listener: (value: Settings) => void) {
+      addSettingsChangeListener(listener: (value: GameSettings) => void) {
         assertEnabled();
         listeners.add(listener);
         return () => listeners.delete(listener);

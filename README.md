@@ -23,7 +23,7 @@ pnpm dev
 | API health | http://localhost:4000/health |
 | Postgres | 127.0.0.1:55432 |
 | Redis | 127.0.0.1:56379 |
-| MinIO API / console | http://localhost:9000 / http://localhost:9001 |
+| RustFS S3 API (console disabled) | http://localhost:9000 |
 | Mailpit SMTP / inbox | 127.0.0.1:1025 / http://localhost:8025 |
 
 English uses `/` and Vietnamese uses `/vi`. The theme control saves the selected theme in a cookie. `PORTAL_NAME` configures the displayed brand. The values in `.env.example` are for local development.
@@ -44,11 +44,13 @@ Player profiles (`/profile`) track XP (`200 * level + 200` per level), achieveme
 
 The SDK returns the signed user ID and username. A game backend verifies the RS256 token with `<PORTAL_ORIGIN>/.well-known/jwks.json` and checks the portal issuer, its own game ID as the audience, the `gp-game+jwt` token type, and expiry. Signing out ends the portal session and prevents further issuance. Already-issued game tokens expire after at most one hour.
 
+The portal serves the browser SDK at `/sdk/v1.js`. Game builds load from separate origins configured by the game-edge origin pattern.
+
 ## Studio and QA
 
 A verified user can request a studio at `/studio`. A user with the `qa` or `admin` role grants studio access from `/admin`. The studio can then create game metadata and submit a ZIP containing the HTML5 build. Build checks run in the BullMQ worker started by `pnpm dev`. The review queue shows the results and lets QA play a private preview before publishing.
 
-The API and build worker use the same Redis `REDIS_URL`, optional `BUILD_QUEUE_PREFIX`, and S3 bucket credentials. Set a shared `GAME_PREVIEW_SECRET` of at least 32 characters on the API and game-edge Worker in production. Preview URLs expire after 15 minutes and use a different origin for every build. Keep game assets relative to the build entry point so they load under the preview and published paths.
+The API and build worker use the same Redis `REDIS_URL`, optional `BUILD_QUEUE_PREFIX`, and S3 bucket credentials. Set a shared `GAME_PREVIEW_SECRET` of at least 32 characters on the API and game-edge server in production. Preview URLs expire after 15 minutes and use a different origin for every build. Keep game assets relative to the build entry point so they load under the preview and published paths.
 
 ## Verification
 

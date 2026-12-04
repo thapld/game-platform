@@ -12,6 +12,8 @@ type AnalyticsSummary = {
   loadsStarted: number;
   loadsSucceeded: number;
   loadSuccessRate: number | null;
+  launches: number;
+  averageLaunchMs: number | null;
   adImpressionsPortal: number;
   adImpressionsStudio: number;
   estimatedRevenueCents: {
@@ -30,6 +32,8 @@ type AnalyticsDaily = {
   loadsStarted: number;
   loadsSucceeded: number;
   loadSuccessRate: number | null;
+  launches: number;
+  averageLaunchMs: number | null;
   adImpressionsPortal: number;
   adImpressionsStudio: number;
   portalRevenueCents: number;
@@ -47,6 +51,8 @@ type AnalyticsGame = {
   loadsStarted: number;
   loadsSucceeded: number;
   loadSuccessRate: number | null;
+  launches: number;
+  averageLaunchMs: number | null;
   adImpressionsPortal: number;
   adImpressionsStudio: number;
   portalRevenueCents: number;
@@ -111,6 +117,12 @@ export function AnalyticsPanel({
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
   const currency = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' });
   const formatCents = (cents: number) => currency.format(cents / 100);
+  const milliseconds = new Intl.NumberFormat(locale, { style: 'unit', unit: 'millisecond', maximumFractionDigits: 0 });
+  const seconds = new Intl.NumberFormat(locale, { style: 'unit', unit: 'second', maximumFractionDigits: 1 });
+  const formatLaunch = (ms: number | null | undefined) => {
+    if (ms === null || ms === undefined) return '—';
+    return ms < 1_000 ? milliseconds.format(ms) : seconds.format(ms / 1_000);
+  };
 
   const summary = data?.summary;
   const effectiveRefCode = data?.studio.refCode ?? refCode ?? '';
@@ -201,6 +213,10 @@ export function AnalyticsPanel({
               )
               : t('loadingStop / loadingStart', 'loadingStop / loadingStart')}
           </span>
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-light-outline/30 pt-2 dark:border-dark-outline/40">
+            <span className={`text-label-md ${muted}`}>{t('Average launch time', 'Thời gian khởi chạy trung bình')}</span>
+            <strong data-testid="average-launch-time" className="font-headline text-title-md tabular-nums">{formatLaunch(summary?.averageLaunchMs)}</strong>
+          </div>
         </div>
       </section>
 
@@ -227,6 +243,7 @@ export function AnalyticsPanel({
                   <th className="py-2 pr-3">{t('Game', 'Trò chơi')}</th>
                   <th className="py-2 pr-3">{t('Plays', 'Lượt chơi')}</th>
                   <th className="py-2 pr-3">{t('Load rate', 'Tỉ lệ tải')}</th>
+                  <th className="py-2 pr-3">{t('Avg. launch', 'Khởi chạy TB')}</th>
                   <th className="py-2 pr-3">{t('Ad impressions (P / S)', 'Hiển thị QC (P / S)')}</th>
                   <th className="py-2 pr-3">{t('Portal (50%)', 'Cổng (50%)')}</th>
                   <th className="py-2">{t('Studio (100%)', 'Studio (100%)')}</th>
@@ -240,6 +257,7 @@ export function AnalyticsPanel({
                     <td className="py-2.5 pr-3 font-mono tabular-nums">
                       {game.loadSuccessRate !== null ? percent.format(game.loadSuccessRate) : '—'}
                     </td>
+                    <td className="py-2.5 pr-3 font-mono tabular-nums">{formatLaunch(game.averageLaunchMs)}</td>
                     <td className="py-2.5 pr-3 font-mono tabular-nums">
                       {number.format(game.adImpressionsPortal)} / {number.format(game.adImpressionsStudio)}
                     </td>

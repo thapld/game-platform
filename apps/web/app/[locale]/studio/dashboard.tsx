@@ -7,7 +7,7 @@ import { ShellControls } from '../shell-controls';
 import { AnalyticsPanel } from './analytics-panel';
 import { MetadataForm } from './metadata-form';
 import {
-  field, muted, panel, primary, secondary, StudioRequestError, studioRequest,
+  field, muted, panel, primary, secondary, StudioRequestError, studioRequest, studioUpload,
   type Build, type Dashboard, type Game, type Locale, type Metadata, type Studio, type Translate,
 } from './model';
 
@@ -47,8 +47,8 @@ function BuildStatus({ build, game, t, onRetry, busy }: {
   </div>;
 }
 
-function BuildForm({ games, current, maxBytes, t, busy, onSave, onCancel }: {
-  games: Game[]; current: Game; maxBytes: number; t: Translate; busy: boolean;
+function BuildForm({ games, current, maxBytes, t, busy, progress, onSave, onCancel }: {
+  games: Game[]; current: Game; maxBytes: number; t: Translate; busy: boolean; progress?: number;
   onSave: (gameId: string, version: string, file: File) => void; onCancel: () => void;
 }) {
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -81,7 +81,9 @@ function BuildForm({ games, current, maxBytes, t, busy, onSave, onCancel }: {
         `Bao gồm index.html và mã SDK của cổng trò chơi. Giới hạn ZIP: ${maxBytes / 1048576} MB.`,
       )}</p>
       <div className="flex flex-wrap gap-2">
-        <button data-testid="submit-build" className={primary} type="submit"><Upload size={16} aria-hidden /> {busy ? t('Submitting…', 'Đang gửi…') : t('Submit build', 'Gửi bản dựng')}</button>
+        <button data-testid="submit-build" className={primary} type="submit"><Upload size={16} aria-hidden /> {progress !== undefined
+          ? t(`Uploading… ${Math.round(progress * 100)}%`, `Đang tải lên… ${Math.round(progress * 100)}%`)
+          : busy ? t('Submitting…', 'Đang gửi…') : t('Submit build', 'Gửi bản dựng')}</button>
         <button className={secondary} type="button" onClick={onCancel}>{t('Cancel', 'Hủy')}</button>
       </div>
     </fieldset>
@@ -95,6 +97,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
   const [editor, setEditor] = useState<'new' | (Game & Metadata)>();
   const [upload, setUpload] = useState<Game>();
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number>();
   const [creatingStudio, setCreatingStudio] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState<Error>();
@@ -160,11 +163,15 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
     });
   }
 
-  async function submitBuild(id: string) {
-    await studioRequest(`/builds/${id}/submit`, 'POST');
+  async function buildSubmitted() {
     await reload();
     setUpload(undefined);
     setNotice(t('Build submitted.', 'Đã gửi bản dựng.'));
+  }
+
+  async function submitBuild(id: string) {
+    await studioRequest(`/builds/${id}/submit`, 'POST');
+    await buildSubmitted();
   }
 
   function uploadBuild(gameId: string, version: string, file: File) {
@@ -172,13 +179,21 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
       if (!data) return;
       if (file.size < 1) throw new Error(t('ZIP file cannot be empty.', 'Tệp ZIP không được rỗng.'));
       if (file.size > data.maxBuildBytes) throw new Error(t('ZIP exceeds the upload size limit.', 'ZIP vượt quá giới hạn tải lên.'));
-      const { build, uploadUrl, uploadHeaders } = await studioRequest<{
-        build: Build; uploadUrl: string; uploadHeaders: Record<string, string>;
-      }>(`/games/${gameId}/builds`, 'POST', { version, size: file.size });
-      const response = await fetch(uploadUrl, { method: 'PUT', headers: uploadHeaders, body: file });
-      // An interrupted submit can be retried after the immutable upload already exists.
-      if (!response.ok && response.status !== 412) throw new Error(t('ZIP upload failed.', 'Không tải được tệp ZIP.'));
-      await submitBuild(build.id).catch(async (error) => { await reload().catch(() => {}); throw error; });
+      // The version field must precede the file so the API can validate it before streaming.
+      const form = new FormData();
+      form.append('version', version);
+      form.append('file', file, file.name);
+      setProgress(0);
+      try {
+        await studioUpload<{ build: Build }>(`/games/${encodeURIComponent(gameId)}/builds`, form, setProgress);
+      } catch (error) {
+        // A queue failure keeps the stored build; reload so "Retry queue" appears.
+        await reload().catch(() => {});
+        throw error;
+      } finally {
+        setProgress(undefined);
+      }
+      await buildSubmitted();
     });
   }
 
@@ -315,7 +330,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
         </section>
         {editor && <MetadataForm key={editor === 'new' ? 'new' : editor.id} game={editor === 'new' ? undefined : editor}
           categories={data.categories} t={t} locale={locale} busy={busy} onSave={saveGame} onCancel={() => setEditor(undefined)} />}
-        {upload && <BuildForm key={upload.id} current={upload} games={myGames} t={t} busy={busy} maxBytes={data.maxBuildBytes}
+        {upload && <BuildForm key={upload.id} current={upload} games={myGames} t={t} busy={busy} progress={progress} maxBytes={data.maxBuildBytes}
           onSave={uploadBuild} onCancel={() => setUpload(undefined)} />}
         <section id="sdk" className={`${panel} grid scroll-mt-20 gap-2`}>
           <h2 className="font-headline text-title-md md:text-headline-md">{t('SDK & Docs', 'SDK & Tài liệu')}</h2>

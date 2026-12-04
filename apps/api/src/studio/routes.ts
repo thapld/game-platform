@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { catalogGameColumns, categories, games } from '@gp/db/catalog';
 import { builds, gameBackendDomains, studioGameDefinitions, studioMembers, studios } from '@gp/db/studio';
+import multipart from '@fastify/multipart';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { buildInput, entityId, gameInput, gameMetadata, studioInput, type GameMetadata } from './input.js';
-import { buildLimit, studioUploads } from './uploads.js';
+import { buildVersion, entityId, gameInput, gameMetadata, studioInput, type GameMetadata } from './input.js';
+import { buildLimit, studioUploads, UploadRejected } from './uploads.js';
 
 class StudioError extends Error {
   constructor(message: string, readonly statusCode: number) {
@@ -20,6 +21,9 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   throw new StudioError(`${issue.path.join('.') || 'Input'}: ${issue.message}`, 400);
 }
 
+// Browsers report ZIP archives under several MIME types; the stream is also checked for a ZIP signature.
+const zipTypes = new Set(['application/zip', 'application/x-zip-compressed', 'application/x-zip', 'application/zip-compressed']);
+
 const publicGame = { ...catalogGameColumns, status: games.status, studioId: games.studioId };
 type User = NonNullable<Awaited<ReturnType<FastifyInstance['portalUser']>>>;
 type Params<T extends string> = { Params: Record<T, string> };
@@ -28,6 +32,7 @@ export async function studioRoutes(app: FastifyInstance) {
   const uploads = studioUploads();
   const users = new WeakMap<FastifyRequest, User>();
   const db = app.db;
+  await app.register(multipart);
   app.addHook('onClose', uploads.close);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
@@ -140,16 +145,50 @@ export async function studioRoutes(app: FastifyInstance) {
     return { game: await saveGame(request, game.id, parse(gameMetadata, request.body)) };
   });
 
+  // D24: the ZIP streams through the API into object storage; the bucket is never exposed to browsers.
   app.post<Params<'gameId'>>('/api/studio/games/:gameId/builds', async (request, reply) => {
     const game = await memberGame(users.get(request)!.id, parse(entityId, request.params.gameId));
-    const { version, size } = parse(buildInput, request.body);
-    if (size > buildLimit()) throw new StudioError('Build exceeds the upload size limit', 413);
-    const [created] = await db.insert(builds).values({ id: randomUUID(), gameId: game.id, version, size })
+    if (!request.isMultipart()) throw new StudioError('Send the build as multipart/form-data', 415);
+    // An early rejection leaves the rest of the request body unread; do not reuse the connection.
+    reply.header('connection', 'close');
+    const limit = buildLimit();
+    const part = await request.file({ limits: { fields: 1, files: 1, parts: 2, fieldSize: 200, fileSize: limit + 1 } });
+    if (!part || part.fieldname !== 'file') throw new StudioError('Attach the build ZIP as the file field', 400);
+    const field = part.fields.version;
+    const version = parse(buildVersion, field && !Array.isArray(field) && field.type === 'field' ? field.value : undefined);
+    if (!part.filename.toLowerCase().endsWith('.zip') || !zipTypes.has(part.mimetype.toLowerCase())) {
+      throw new StudioError('Build must be a .zip file', 415);
+    }
+    const [taken] = await db.select({ id: builds.id }).from(builds)
+      .where(and(eq(builds.gameId, game.id), eq(builds.version, version)));
+    if (taken) throw new StudioError('Build version already exists', 409);
+
+    const id = randomUUID();
+    let size: number;
+    try {
+      size = await uploads.store(id, part.file, limit);
+    } catch (error) {
+      if (error instanceof UploadRejected) throw error;
+      if (error instanceof Error && 'code' in error && error.code === 'FST_REQ_FILE_TOO_LARGE') {
+        throw new StudioError('Build exceeds the upload size limit', 413);
+      }
+      request.log.warn({ err: error, gameId: game.id }, 'Build upload failed');
+      throw new StudioError('Build upload failed. Retry the upload.', 502);
+    }
+    const [build] = await db.insert(builds).values({ id, gameId: game.id, version, size, status: 'uploaded' })
       .onConflictDoNothing().returning();
-    const build = created ?? (await db.select().from(builds)
-      .where(and(eq(builds.gameId, game.id), eq(builds.version, version))))[0];
-    if (!build || build.status !== 'pending_upload' || build.size !== size) throw new StudioError('Build version already exists', 409);
-    return reply.code(created ? 201 : 200).send({ build, ...await uploads.presign(build.id, size) });
+    if (!build) {
+      await uploads.remove(id).catch(() => {});
+      throw new StudioError('Build version already exists', 409);
+    }
+    request.log.info({ gameId: game.id, buildId: id, size }, 'Studio build uploaded');
+    try {
+      await uploads.enqueue(id);
+    } catch (error) {
+      request.log.error({ err: error, buildId: id }, 'Build enqueue failed');
+      throw new StudioError('Build queue unavailable. Retry submission.', 503);
+    }
+    return reply.code(201).send({ build });
   });
 
   app.post<Params<'buildId'>>('/api/studio/builds/:buildId/submit', async (request) => {
@@ -162,11 +201,8 @@ export async function studioRoutes(app: FastifyInstance) {
       .where(and(eq(builds.id, id), eq(studioMembers.userId, user.id)));
     if (!row) throw new StudioError('Build not found', 404);
     if (row.studioStatus !== 'approved') throw new StudioError('Studio approval required', 403);
-    if (row.build.status !== 'pending_upload' && row.build.status !== 'uploaded') return { build: row.build };
-    if (row.build.size > buildLimit()) throw new StudioError('Build exceeds the upload size limit', 413);
-    if (!await uploads.matches(id, row.build.size)) throw new StudioError('Upload must match the declared size and ZIP content type', 422);
-    const [updated] = await db.update(builds).set({ status: 'uploaded', updatedAt: new Date() })
-      .where(and(eq(builds.id, id), eq(builds.status, 'pending_upload'))).returning();
+    // Retries the queue hand-off for an upload that is already stored.
+    if (row.build.status !== 'uploaded') return { build: row.build };
     try {
       await uploads.enqueue(id);
     } catch (error) {
@@ -174,6 +210,6 @@ export async function studioRoutes(app: FastifyInstance) {
       throw new StudioError('Build queue unavailable. Retry submission.', 503);
     }
     const [current] = await db.select().from(builds).where(eq(builds.id, id));
-    return { build: current ?? updated ?? row.build };
+    return { build: current ?? row.build };
   });
 }

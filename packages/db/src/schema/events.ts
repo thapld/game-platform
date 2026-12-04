@@ -14,6 +14,8 @@ export const analyticsEventTypes = [
   'adImpression',
   'happytime',
   'heartbeat',
+  'error',
+  'launch',
 ] as const;
 
 export type AnalyticsEventType = (typeof analyticsEventTypes)[number];
@@ -189,14 +191,34 @@ export function parseRevenueCsv(csv: string): RevenueCsvRow[] {
   return rows;
 }
 
+type SqlExecutor = { execute: (query: SQL) => Promise<unknown> };
+
 /**
  * Ensures a daily child partition exists for `events` on the given UTC date (YYYY-MM-DD).
+ *
+ * `CREATE TABLE ... PARTITION OF events` locks `events` and then the tables its foreign keys
+ * reference (`users`, `games`). Deleting a user or game locks those tables first and then
+ * cascades into `events`, so creating a partition while a delete runs can deadlock (40P01).
+ * When the partition is missing, the referenced tables are therefore locked first, in the
+ * same order a delete takes them, inside one transaction with the partition creation.
  */
 export async function ensureEventsPartition(
-  executor: { execute: (query: SQL) => Promise<unknown> },
+  db: SqlExecutor & { transaction: <T>(run: (tx: SqlExecutor) => Promise<T>) => Promise<T> },
   dateInput: Date | string,
 ): Promise<string> {
   const targetDate = toUtcDateString(dateInput);
-  await executor.execute(sql`SELECT ensure_events_partition(${targetDate}::date)`);
-  return `events_${targetDate.replaceAll('-', '')}`;
+  const partitionName = `events_${targetDate.replaceAll('-', '')}`;
+  const exists = async (executor: SqlExecutor) => {
+    const rows = (await executor.execute(
+      sql`SELECT to_regclass(${`public.${partitionName}`}) IS NOT NULL AS "present"`,
+    )) as Array<{ present: boolean }>;
+    return rows[0]?.present === true;
+  };
+  if (await exists(db)) return partitionName;
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`LOCK TABLE ${users}, ${games} IN SHARE ROW EXCLUSIVE MODE`);
+    if (await exists(tx)) return;
+    await tx.execute(sql`SELECT ensure_events_partition(${targetDate}::date)`);
+  });
+  return partitionName;
 }

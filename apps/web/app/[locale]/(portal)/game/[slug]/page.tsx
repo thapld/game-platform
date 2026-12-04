@@ -1,3 +1,4 @@
+import { buildIdPattern, gameIdPattern, gameOriginFor, gameOriginPatternFrom } from '@gp/hosting/origin';
 import { ChevronRight } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { setRequestLocale } from 'next-intl/server';
@@ -5,6 +6,7 @@ import { Link } from '../../../../../i18n/navigation';
 import { absolutePath, catalogMetadata, findGame, portalOrigin } from '../../catalog';
 import { GameCard, portalContent, surfaceCard } from '../../cards';
 import { catalogCopy, formatPlayers, type Locale } from '../../copy';
+import { catalogAdProvider } from './ad-config';
 import { LeaderboardTab } from './leaderboard-tab';
 import { PlayerActions } from './player-actions';
 import { CatalogPlayer } from './player';
@@ -21,12 +23,14 @@ export async function generateMetadata({ params }: Props) {
 }
 
 function gameUrl(id: string, build: string | null) {
-  if (!build || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(id) || !/^[a-z0-9][a-z0-9_-]{0,127}$/i.test(build)) return null;
-  const pattern = process.env.GAME_ORIGIN_PATTERN ?? 'http://{gameId}.games.localhost:8787';
-  if (!/^https?:\/\/\{gameId\}\.[^{}]+$/.test(pattern)) return null;
-  const origin = pattern.replace('{gameId}', id);
-  if (new URL(origin).origin !== origin) return null;
-  return `${origin}/${build}/`;
+  // An invalid GAME_ORIGIN_PATTERN is a deployment error and throws; an unplayable game just has no URL.
+  const pattern = gameOriginPatternFrom(process.env);
+  if (!build || !gameIdPattern.test(id) || !buildIdPattern.test(build)) return null;
+  try {
+    return `${gameOriginFor(pattern, id)}/${build}/`;
+  } catch {
+    return null;
+  }
 }
 
 export default async function GamePage({ params }: Props) {
@@ -36,12 +40,11 @@ export default async function GamePage({ params }: Props) {
   if (!data) notFound();
   const { game, related, category } = data;
   const copy = catalogCopy(locale);
-  const configuredAds = process.env.CATALOG_AD_PROVIDER;
+  const configuredAds = catalogAdProvider();
   const publisher = process.env.CATALOG_H5_PUBLISHER;
   const google = configuredAds === 'h5' && publisher && /^ca-pub-\d+$/.test(publisher)
     ? { publisher, testMode: process.env.CATALOG_H5_TEST === 'true' } : undefined;
-  const adMode = configuredAds === 'house' || configuredAds === 'mock' ? configuredAds
-    : configuredAds === undefined && process.env.NODE_ENV === 'development' ? 'mock' : 'disabled';
+  const adMode = configuredAds === 'house' || configuredAds === 'mock' ? configuredAds : 'disabled';
   const title = game.title[locale];
   const categoryLink = { pathname: '/browse', query: { category: category.id } };
   const schema = {

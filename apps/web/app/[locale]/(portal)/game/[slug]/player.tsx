@@ -7,6 +7,7 @@ import {
 import { ArrowLeft, Maximize, Play, SkipForward, Star, Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GameAuthPrompt } from '../../../(auth)/game-auth-prompt';
+import { AccountLinkPrompt, type AccountLinkAnswer } from './account-link-prompt';
 import { Link } from '../../../../../i18n/navigation';
 import { playButton } from '../../cards';
 import { googleAdProvider, prepareGoogleAds } from './google-ads';
@@ -43,6 +44,14 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
   const [state, setState] = useState<'idle' | 'starting' | 'loading' | 'ready' | 'playing'>('idle');
   const [authOpen, setAuthOpen] = useState(false);
   const closeAuth = useCallback(() => setAuthOpen(false), []);
+  const linkAnswerRef = useRef<((answer: AccountLinkAnswer) => void) | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const answerLink = useCallback((answer: AccountLinkAnswer) => {
+    const resolve = linkAnswerRef.current;
+    linkAnswerRef.current = null;
+    setLinkOpen(false);
+    resolve?.(answer);
+  }, []);
   const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
   const [notice, setNotice] = useState(false);
 
@@ -83,6 +92,8 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      linkAnswerRef.current?.('no');
+      linkAnswerRef.current = null;
       bridge.current?.close();
       controller.current?.cancel();
       const endSession = (id: string) => {
@@ -102,7 +113,10 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
     };
   }, []);
 
-  async function trackEvent(eventType: 'loadingStart' | 'loadingStop' | 'gameplayStart' | 'gameplayStop' | 'happytime' | 'adImpression') {
+  async function trackEvent(
+    eventType: 'loadingStart' | 'loadingStop' | 'gameplayStart' | 'gameplayStop' | 'happytime' | 'adImpression' | 'error' | 'launch',
+    metadata?: Record<string, unknown>,
+  ) {
     const sessionId = sessionIdRef.current ?? (sessionPromiseRef.current ? await sessionPromiseRef.current : null);
     void fetch('/api/events', {
       method: 'POST',
@@ -111,6 +125,7 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
         gameId,
         eventType,
         ...(sessionId ? { sessionId } : {}),
+        ...(metadata ? { metadata } : {}),
       }),
       keepalive: true,
     }).catch(() => undefined);
@@ -165,13 +180,21 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
       host: window,
       frame: () => iframe.current?.contentWindow ?? null,
       gameOrigin,
-      auth: createPortalAuth(gameId, () => { setAuthOpen(true); return true; }),
+      auth: createPortalAuth(gameId, () => { setAuthOpen(true); return true; }, () => new Promise<AccountLinkAnswer>((resolve) => {
+        // One prompt at a time; a concurrent request is declined.
+        if (linkAnswerRef.current || !mountedRef.current) {
+          resolve('no');
+          return;
+        }
+        linkAnswerRef.current = resolve;
+        setLinkOpen(true);
+      })),
       achievements: createPortalAchievements(gameId),
       data: createPortalData(gameId),
       leaderboard: createPortalLeaderboard(gameId),
       banner: bannerContainer.current ? createBannerController({ container: bannerContainer.current, label: copy.advertisement }) : undefined,
       ads,
-      initialSettings: { muteAudio: muted },
+      initialSettings: { muteAudio: muted, disableChat: false },
       systemInfo: { locale, countryCode: 'ZZ', device: matchMedia('(max-width: 767px)').matches ? 'mobile' : 'desktop', applicationType: 'browser' },
       onGameEvent(event) {
         if (event === 'loadingStop' || event === 'gameplayStop') setState('ready');
@@ -183,6 +206,8 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
           void fetch(`/api/player/sessions/${encodeURIComponent(sessionIdRef.current)}/heartbeat`, { method: 'POST' }).catch(() => undefined);
         }
       },
+      onGameError(error) { void trackEvent('error', error); },
+      onLaunch(ms) { void trackEvent('launch', { ms }); },
     });
     await ads.show('preroll', () => undefined);
     setState('loading');
@@ -243,6 +268,7 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
       </section>
       <div ref={bannerContainer} data-testid="banner-slot" className="flex justify-center empty:hidden" />
       <GameAuthPrompt locale={locale} open={authOpen} close={closeAuth} />
+      <AccountLinkPrompt title={title} open={linkOpen} respond={answerLink} copy={copy} />
       <dialog ref={dialog} aria-label={copy.advertisement}
         onCancel={(event) => { event.preventDefault(); ad?.finish(false); }}
         className="m-0 h-dvh max-h-none w-screen max-w-none overflow-auto bg-dark-surface text-dark-on-surface">

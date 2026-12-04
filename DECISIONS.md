@@ -15,3 +15,40 @@ Nhật ký quyết định đã chốt. Mỗi dòng gồm ngày, quyết định
 - D10. **Auth:** Better Auth tự host (Google, Discord, email/password). Token cho game là JWT RS256 do API tự ký, có JWKS, `aud = gameId`, TTL 1h.
 - D11. **Thương hiệu:** "Kinetic Play" là tên tạm. Tên và các domain portal/CDN/SDK đọc từ cấu hình; package code dùng scope trung tính `@gp/*`; SDK global là `window.GPSDK`.
 - D12. **Tiêu chí DONE cho UI:** có Playwright E2E cho luồng chính, và chụp ảnh ở 1280px và 390px để so với ảnh render từ Stitch.
+
+## 2026-12-04: Auth & email
+- D13. **Bỏ Discord** (thay một phần D10): v1 chỉ đăng nhập bằng Google và email/password. Nút Discord trong thiết kế Stitch sẽ bị ẩn.
+- D14. **Email:** dev và E2E dùng mailpit; staging và giai đoạn đầu production gửi qua Gmail SMTP (app password, cấu hình trong `.env`). Khi lượng mail tăng thì chuyển sang dịch vụ gửi mail giao dịch.
+- D15. **Secret** chỉ nằm trong `.env` (đã gitignore) và trên VPS. Không bao giờ ghi vào tài liệu hay commit; `.env.example` chỉ chứa tên biến.
+
+## 2026-12-04: Storage
+- D16. **Object storage dùng MinIO trên VPS** (thay phần "R2" trong D1). Mọi code chỉ đi qua S3 API (`@aws-sdk/client-s3`), nên đổi sang R2 hoặc dịch vụ S3 khác chỉ cần sửa cấu hình. `apps/game-edge` (Node) phục vụ file game và đặt header; Cloudflare gói Free đứng trước để cache (asset có `immutable` nên tỉ lệ cache cao). Chưa dùng Cloudflare Workers. Điều kiện chuyển sang R2: băng thông VPS hoặc dung lượng đĩa thành nút thắt, hoặc khi cần lưu trữ dự phòng ngoài VPS.
+- D17. **Object storage: RustFS** (thay MinIO trong D16). RustFS là mã nguồn mở Apache-2.0, tương thích S3, phiên bản ổn định 1.0.7 (2026-11-26). Image `rustfs/rustfs:1.0.7`, **pin đúng phiên bản**, không dùng `latest`. Cổng 9000 cho S3 API, 9001 cho console; console **không được public**. Container chạy với UID 10001, nên volume dữ liệu phải chown đúng UID này. Code vẫn chỉ đi qua S3 API, path-style.
+
+## 2026-12-04: Ads
+- D18. **Quảng cáo v1 dùng `AD_PROVIDER=mock`** ở mọi môi trường, kể cả staging trên VPS. Provider `h5` vẫn được viết sau interface `AdProvider`, nhưng chỉ bật khi tài khoản AdSense H5 Games được duyệt.
+
+## 2026-12-04: Domain & hạ tầng thật
+- D19. **VPS:** `103.121.89.182`. **Portal:** `https://play.demover.site`. API nằm trên cùng host ở đường dẫn `/api` (Better Auth ở `/api/auth/*`), SDK ở `/sdk/v1.js`. Không dùng subdomain `api.` riêng; cookie chỉ gắn với host này. Điều này thay mục 9.13 của SPEC.
+- D20. **Game:** `https://g-<gameId>.demotevi.space`, dùng bản ghi wildcard `*.demotevi.space` trỏ về VPS. Các bản ghi đang có trên 2 zone (cms, gitlab, tunnel…) **không được sửa**. Tiền tố `g-` để không trùng tên subdomain hiện có.
+- D21. **SSL:** không đổi cài đặt chung của zone (demover.site đang Flexible, demotevi.space đang Full). Cấu hình theo từng host:
+  - Configuration Rule Full (strict) cho `play.demover.site` và `g-*.demotevi.space`.
+  - Redirect HTTP→HTTPS cho `play.demover.site`.
+  - Cache Rule cho `g-*.demotevi.space` (cache mọi file, tôn trọng `Cache-Control` của origin).
+  - Origin Certificate ECC 15 năm (hết hạn 2041-11-30) cho `play.demover.site` và `*.demotevi.space`; file nằm ở `infra/certs/` (đã gitignore), dùng cho Caddy trên VPS.
+
+## 2026-12-04: v1.1 production
+- D22. **Deploy:** GitHub Actions build 2 image (`game-platform-web`, `game-platform-server`) lên GHCR với tag `sha-<commit>`, sau đó SSH vào VPS chạy `infra/deploy.sh` (pull, migrate, up, health check, tự rollback). Image không chứa secret.
+- D23. **Theo dõi mức nhẹ:** pino JSON log, Docker healthcheck + restart, synthetic check mỗi giờ có mail cảnh báo, uptime check bên ngoài miễn phí. Chưa dùng Sentry/GlitchTip.
+- D24. **Upload build đi qua API** (multipart stream vào RustFS) thay cho presigned URL. RustFS không public, không cần CORS.
+- D25. **Backup (mặc định, chờ chủ dự án OK):** mỗi đêm `pg_dump` + mirror bucket build ra `/opt/gp/backups` giữ 7 ngày; có script kéo bản backup về máy và script khôi phục.
+- D26. **Một entrypoint Caddy** trên VPS dùng Origin Certificate. `play.demover.site` trỏ vào web (Next rewrite `/api/*` sang api), `*.demotevi.space` trỏ vào game-edge. Không publish cổng nào khác ra ngoài.
+- D27. **Hoãn backup** (thay D25, ghi nợ kỹ thuật): VPS hiện là môi trường dev nên chưa làm backup. Phải làm lại trước khi có người dùng hoặc studio thật.
+- D28. **VPS dùng chung với dự án khác** (`tami-*`, `saltline`): cổng 80/443/3000/8080/8090/8443 đã có chủ. Stack của ta (compose project `gp`, thư mục `/opt/gp`) **chỉ publish cổng 2443**. Cloudflare Origin Rule chuyển `play.demover.site` và `g-*.demotevi.space` về `:2443`; Caddy của ta từ chối mọi IP không thuộc dải Cloudflare. **Không đụng** container, network hay thư mục của dự án khác (`/opt/tami`, `/opt/saltline`). VPS chạy CentOS 7 (đã EOL), Docker 26.1, Compose 2.27, 5 CPU, 7.6GB RAM, còn trống 91GB.
+
+## 2026-12-04: v1.1 Wave 1 (tích hợp)
+- D29. **Chi tiết khi tích hợp Wave 1:**
+  - `ensureEventsPartition` khóa `users` rồi `games` trước khi tạo partition `events`, cùng thứ tự với lệnh xóa user/game, để tránh deadlock 40P01.
+  - Portal tự build SDK vào `public/sdk/v1.js` (`apps/web/scripts/sync-sdk.mjs`) và dừng ngay khi khởi động nếu cấu hình production sai (`apps/web/instrumentation-node.ts`).
+  - Rewrite `/api` của Next được phép nhận body tới `MAX_BUILD_MB + 1` MB (mặc định Next cắt ở 10MB).
+  - Cấu hình S3 dùng chung một hàm `storageConfig` cho api, worker và game-edge.

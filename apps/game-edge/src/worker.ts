@@ -12,7 +12,6 @@ export interface Env {
     head(key: string): Promise<R2Object | null>;
   };
   PORTAL_ORIGIN: string;
-  API_ORIGIN: string;
   SDK_URL: string;
   GAME_ORIGIN_PATTERN: string;
   GAME_PREVIEW_SECRET?: string;
@@ -39,7 +38,6 @@ export default {
     try {
       const handleGame = createGameHandler(store, {
         portalOrigin: env.PORTAL_ORIGIN,
-        apiOrigin: env.API_ORIGIN,
         sdkUrl: env.SDK_URL,
         gameOriginPattern: env.GAME_ORIGIN_PATTERN,
         previewSecret: env.GAME_PREVIEW_SECRET,

@@ -22,17 +22,18 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
-  minio:
-    image: cgr.dev/chainguard/minio@sha256:33c0bd052ced5ed23feb802e08c43dc241129ceeccec4182be87fdfb7cccfcf7
-    user: "0"
-    command: server /data --console-address :9001
+  rustfs:
+    # D17: pinned RustFS release; the image runs as UID 10001 and owns the named volume.
+    image: rustfs/rustfs:1.0.7
     environment:
-      MINIO_ROOT_USER: gp_local
-      MINIO_ROOT_PASSWORD: gp_local_dev
-    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
-    volumes: [minio:/data]
+      RUSTFS_ACCESS_KEY: gp_local
+      RUSTFS_SECRET_KEY: gp_local_dev
+      RUSTFS_CONSOLE_ENABLE: "false"
+    # S3 API only; the console (9001) is disabled and never published.
+    ports: ["127.0.0.1:9000:9000"]
+    volumes: [rustfs:/data]
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -43,4 +44,4 @@ services:
 volumes:
   postgres:
   redis:
-  minio:
+  rustfs:

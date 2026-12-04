@@ -1,19 +1,13 @@
 import { CopyObjectCommand, GetObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
 import { Readable } from 'node:stream';
-import { manifestSchema, resolveAsset } from '@gp/hosting';
+import { manifestSchema, resolveAsset, storageConfig } from '@gp/hosting';
 
 export class InvalidBuildManifest extends Error {}
 
 export function publicationStorage(env = process.env) {
-  const Bucket = env.S3_BUCKET ?? 'game-builds';
+  const { bucket: Bucket, client: config } = storageConfig(env);
   const client = new S3Client({
-    endpoint: env.S3_ENDPOINT ?? 'http://127.0.0.1:9000',
-    forcePathStyle: true,
-    region: 'us-east-1',
-    credentials: {
-      accessKeyId: env.S3_ACCESS_KEY_ID ?? 'gp_local',
-      secretAccessKey: env.S3_SECRET_ACCESS_KEY ?? 'gp_local_dev',
-    },
+    ...config,
     requestHandler: { connectionTimeout: 5_000, requestTimeout: 15_000, throwOnRequestTimeout: true },
   });
 
