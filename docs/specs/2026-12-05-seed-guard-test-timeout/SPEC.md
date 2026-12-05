@@ -160,16 +160,16 @@ Top 3 riskiest files (1-based line numbers):
   - Sequential 10x repeat (must pass 10/10 with sub-second per-test durations):
     ```sh
     for i in $(seq 1 10); do
-      pnpm --filter @gp/api test -- test/fixture-policy.test.ts -t "spawning src/catalog/seed.ts" &&
-      pnpm --filter @gp/game-edge test -- test/seed-guard.test.ts -t "spawning src/seed.ts" || exit 1
+      pnpm --filter @gp/api exec vitest run test/fixture-policy.test.ts -t "spawning src/catalog/seed.ts" &&
+      pnpm --filter @gp/game-edge exec vitest run test/seed-guard.test.ts -t "spawning src/seed.ts" || exit 1
     done
     ```
   - Concurrent CPU-load stability run (6 parallel Vitest runs — 3 `@gp/api` + 3 `@gp/game-edge` — simulating CI CPU contention, must pass 6/6):
     ```sh
     pids=()
     for i in 1 2 3; do
-      pnpm --filter @gp/api test -- test/fixture-policy.test.ts -t "spawning src/catalog/seed.ts" & pids+=($!)
-      pnpm --filter @gp/game-edge test -- test/seed-guard.test.ts -t "spawning src/seed.ts" & pids+=($!)
+      pnpm --filter @gp/api exec vitest run test/fixture-policy.test.ts -t "spawning src/catalog/seed.ts" & pids+=($!)
+      pnpm --filter @gp/game-edge exec vitest run test/seed-guard.test.ts -t "spawning src/seed.ts" & pids+=($!)
     done
     for pid in "${pids[@]}"; do wait "$pid" || exit 1; done
     ```
