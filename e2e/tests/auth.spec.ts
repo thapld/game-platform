@@ -83,17 +83,25 @@ test('login and register forms never leak credentials into the URL when submitte
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   try {
-    for (const route of ['/login', '/register']) {
+    for (const [route, action] of [
+      ['/login', '/api/auth/sign-in/email'],
+      ['/register', '/api/auth/sign-up/email'],
+    ] as const) {
       await page.goto(route);
       const form = page.locator('form');
       await expect(form).toHaveAttribute('method', /post/i);
+      await expect(form).toHaveAttribute('action', action);
       if (route === '/register') await page.getByLabel('Display name').fill('NoJS Player');
       await page.getByLabel('Email', { exact: true }).fill('nojs@example.test');
       await page.getByLabel('Password', { exact: true }).fill('super-secret-password-123');
-      await Promise.all([
-        page.waitForLoadState('load'),
+      const [request] = await Promise.all([
+        page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).pathname === action),
+        page.waitForURL((url) => url.pathname === action, { waitUntil: 'load' }),
         form.evaluate((el) => (el as HTMLFormElement).submit()),
       ]);
+      expect(request.method()).toBe('POST');
+      expect(request.url()).not.toContain('password');
+      expect(request.url()).not.toContain('super-secret-password-123');
       expect(page.url()).not.toContain('password');
       expect(page.url()).not.toContain('super-secret-password-123');
     }
