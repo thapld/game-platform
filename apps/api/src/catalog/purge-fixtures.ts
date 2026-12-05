@@ -2,13 +2,14 @@ import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/c
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { connectDatabase, databaseUrl } from '@gp/db';
+import { users } from '@gp/db/auth';
 import { categories, gameReports, games, houseAds } from '@gp/db/catalog';
 import { dailyGameStats, events, revenueAllocations } from '@gp/db/events';
 import { cloudData, leaderboardsDef, scores } from '@gp/db/leaderboard';
 import { achievementsDef, achievementsUser, favorites, likes, playSessions, ratings } from '@gp/db/player';
 import { builds, gameBackendDomains, studioAgreements, studioGameDefinitions, studioMembers, studios } from '@gp/db/studio';
 import { storageConfig } from '@gp/hosting';
-import { and, count, eq, inArray, or, type SQL } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 
 export const FIXTURE_STUDIO_ID = 'kinetic-fixture';
@@ -48,6 +49,7 @@ export type FixtureDependentFk = {
   policy: 'abort' | 'telemetry';
   table: PgTable;
   column: AnyPgColumn;
+  userIdColumn?: AnyPgColumn;
 };
 
 export const FIXTURE_DEPENDENT_FKS: readonly FixtureDependentFk[] = [
@@ -57,13 +59,13 @@ export const FIXTURE_DEPENDENT_FKS: readonly FixtureDependentFk[] = [
   { tableName: 'favorites', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: favorites, column: favorites.gameId },
   { tableName: 'likes', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: likes, column: likes.gameId },
   { tableName: 'ratings', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: ratings, column: ratings.gameId },
-  { tableName: 'play_sessions', columnName: 'game_id', targetTable: 'games', policy: 'telemetry', table: playSessions, column: playSessions.gameId },
+  { tableName: 'play_sessions', columnName: 'game_id', targetTable: 'games', policy: 'telemetry', table: playSessions, column: playSessions.gameId, userIdColumn: playSessions.userId },
   { tableName: 'achievements_def', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: achievementsDef, column: achievementsDef.gameId },
   { tableName: 'achievements_user', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: achievementsUser, column: achievementsUser.gameId },
   { tableName: 'leaderboards_def', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: leaderboardsDef, column: leaderboardsDef.gameId },
   { tableName: 'scores', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: scores, column: scores.gameId },
   { tableName: 'cloud_data', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: cloudData, column: cloudData.gameId },
-  { tableName: 'events', columnName: 'game_id', targetTable: 'games', policy: 'telemetry', table: events, column: events.gameId },
+  { tableName: 'events', columnName: 'game_id', targetTable: 'games', policy: 'telemetry', table: events, column: events.gameId, userIdColumn: events.userId },
   { tableName: 'daily_game_stats', columnName: 'game_id', targetTable: 'games', policy: 'telemetry', table: dailyGameStats, column: dailyGameStats.gameId },
   { tableName: 'revenue_allocations', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: revenueAllocations, column: revenueAllocations.gameId },
   { tableName: 'revenue_allocations', columnName: 'studio_id', targetTable: 'studios', policy: 'abort', table: revenueAllocations, column: revenueAllocations.studioId },
@@ -177,11 +179,20 @@ async function collectCascadeCounts(tx: PurgeExecutor, gameIds: string[], hasStu
       .filter((predicate): predicate is SQL => Boolean(predicate));
 
     const condition = predicates.length === 0 ? undefined : predicates.length === 1 ? predicates[0] : or(...predicates);
-    const total = await countWhere(tx, fks[0].table, condition);
-    cascadeCounts[tableName] = total;
+    const userIdCol = fks.find((fk) => fk.userIdColumn)?.userIdColumn;
+    if (condition && userIdCol) {
+      const authCount = await countWhere(tx, fks[0].table, and(condition, isNotNull(userIdCol)));
+      if (authCount > 0) {
+        blockingDetails.push(`${tableName} (authenticated user_id IS NOT NULL): ${authCount}`);
+      }
+      cascadeCounts[tableName] = await countWhere(tx, fks[0].table, and(condition, isNull(userIdCol)));
+    } else {
+      const total = await countWhere(tx, fks[0].table, condition);
+      cascadeCounts[tableName] = total;
 
-    if (total > 0 && fks.some((fk) => fk.policy === 'abort')) {
-      blockingDetails.push(`${tableName}: ${total}`);
+      if (total > 0 && fks.some((fk) => fk.policy === 'abort')) {
+        blockingDetails.push(`${tableName}: ${total}`);
+      }
     }
   }
 
@@ -197,6 +208,8 @@ export async function purgeFixtures(options: PurgeFixturesOptions): Promise<Purg
   const matchedS3Keys = await inspectS3Targets(s3, bucket);
 
   const txResult = await db.transaction(async (tx) => {
+    // Preserve D29's users -> games -> events lock order so concurrent ensureEventsPartition (SHARE ROW EXCLUSIVE on users, games) never deadlocks (40P01).
+    await tx.execute(sql`LOCK TABLE ${users}, ${games} IN ROW EXCLUSIVE MODE`);
     const { matchedGames, matchedStudio } = await inspectAndLockDbTargets(tx, true);
     const gameIds = matchedGames.map((g) => g.id);
     const { cascadeCounts, blockingDetails } = await collectCascadeCounts(tx, gameIds, Boolean(matchedStudio));
@@ -224,9 +237,12 @@ export async function purgeFixtures(options: PurgeFixturesOptions): Promise<Purg
     if (gameIds.length > 0) {
       for (const fk of FIXTURE_DEPENDENT_FKS) {
         if (fk.policy !== 'telemetry') continue;
+        const whereClause = fk.userIdColumn
+          ? and(inArray(fk.column, gameIds), isNull(fk.userIdColumn))
+          : inArray(fk.column, gameIds);
         const deletedTelemetry = await tx
           .delete(fk.table)
-          .where(inArray(fk.column, gameIds))
+          .where(whereClause)
           .returning({ key: fk.column });
         const expected = cascadeCounts[fk.tableName] ?? 0;
         if (deletedTelemetry.length !== expected) {

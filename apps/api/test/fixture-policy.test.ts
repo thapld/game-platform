@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { DeleteObjectsCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3';
 import { connectDatabase, databaseUrl } from '@gp/db';
 import { users } from '@gp/db/auth';
@@ -6,7 +7,7 @@ import { dailyGameStats, ensureEventsPartition, events, revenueAllocations, reve
 import { cloudData, leaderboardsDef, scores } from '@gp/db/leaderboard';
 import { achievementsDef, achievementsUser, favorites, likes, playSessions, ratings } from '@gp/db/player';
 import { builds, gameBackendDomains, studioAgreements, studioGameDefinitions, studioMembers, studios } from '@gp/db/studio';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -293,6 +294,63 @@ describe('bootstrapCategories and purgeFixtures', () => {
     expect(second.deletedStudioCount).toBe(0);
     expect(second.deletedS3Count).toBe(0);
     expect(second.preservedCategoryCount).toBeGreaterThanOrEqual(7);
+  });
+
+  test('purgeFixtures aborts in dry-run and execute when play_sessions has an authenticated user_id IS NOT NULL row', async () => {
+    await seedTestFixtures();
+    const userId = await createTestUser('auth-ps');
+    const sessionId = `auth-ps-${testRunId}`;
+    await db.insert(playSessions).values({
+      id: sessionId,
+      userId,
+      gameId: 'sample',
+      durationSeconds: 45,
+    });
+    const s3 = createMemoryS3([...FIXTURE_S3_KEYS]);
+
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: false })).rejects.toThrow(
+      /Safety abort:.*play_sessions/,
+    );
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*play_sessions/,
+    );
+
+    expect(s3.deletedBatches).toHaveLength(0);
+    expect(await db.select({ id: playSessions.id }).from(playSessions).where(eq(playSessions.id, sessionId))).toHaveLength(1);
+    expect(await db.select({ id: games.id }).from(games).where(eq(games.studioId, FIXTURE_STUDIO_ID))).toHaveLength(
+      FIXTURE_GAMES.length,
+    );
+    expect(await db.select({ id: studios.id }).from(studios).where(eq(studios.id, FIXTURE_STUDIO_ID))).toHaveLength(1);
+  });
+
+  test('purgeFixtures aborts in dry-run and execute when events has an authenticated user_id IS NOT NULL row', async () => {
+    await seedTestFixtures();
+    const userId = await createTestUser('auth-ev');
+    const today = new Date().toISOString().slice(0, 10);
+    await ensureEventsPartition(db, today);
+    const eventId = `auth-ev-${testRunId}`;
+    await db.insert(events).values({
+      id: eventId,
+      userId,
+      gameId: 'sample',
+      eventType: 'launch',
+      eventDate: today,
+    });
+    const s3 = createMemoryS3([...FIXTURE_S3_KEYS]);
+
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: false })).rejects.toThrow(
+      /Safety abort:.*events/,
+    );
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*events/,
+    );
+
+    expect(s3.deletedBatches).toHaveLength(0);
+    expect(await db.select({ id: events.id }).from(events).where(eq(events.id, eventId))).toHaveLength(1);
+    expect(await db.select({ id: games.id }).from(games).where(eq(games.studioId, FIXTURE_STUDIO_ID))).toHaveLength(
+      FIXTURE_GAMES.length,
+    );
+    expect(await db.select({ id: studios.id }).from(studios).where(eq(studios.id, FIXTURE_STUDIO_ID))).toHaveLength(1);
   });
 
   test('purgeFixtures aborts if a non-fixture studio owns a fixture slug', async () => {
@@ -632,5 +690,93 @@ describe('bootstrapCategories and purgeFixtures', () => {
         `Unclassified FK in migrations: ${fk.tableName}.${fk.columnName} -> ${fk.targetTable}`,
       ).toBe(true);
     }
+  });
+
+  test('purgeFixtures and ensureEventsPartition run concurrently without 40P01 deadlock', async () => {
+    await seedTestFixtures();
+    const today = new Date().toISOString().slice(0, 10);
+    await ensureEventsPartition(db, today);
+    await db.insert(events).values({
+      id: `concurrency-ev-${testRunId}`,
+      gameId: 'sample',
+      eventType: 'launch',
+      eventDate: today,
+    });
+
+    const day = new Date(Date.UTC(2150 + randomInt(50), randomInt(12), 1 + randomInt(28)));
+    const partitionName = `events_${day.toISOString().slice(0, 10).replaceAll('-', '')}`;
+
+    let reachedEventsDelete!: () => void;
+    const atEventsDelete = new Promise<void>((resolve) => {
+      reachedEventsDelete = resolve;
+    });
+    let resumePurge!: () => void;
+    const allowPurgeContinue = new Promise<void>((resolve) => {
+      resumePurge = resolve;
+    });
+
+    const wrappedDb = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'transaction') {
+          return async (fn: (tx: unknown) => Promise<unknown>) =>
+            target.transaction(async (realTx) => {
+              const txProxy = new Proxy(realTx, {
+                get(txTarget, txProp, txReceiver) {
+                  if (txProp === 'delete') {
+                    return (table: unknown) => {
+                      const builder = txTarget.delete(table as never);
+                      if (table === events) {
+                        reachedEventsDelete();
+                        const origWhere = builder.where.bind(builder);
+                        return {
+                          where: (condition: unknown) => {
+                            const afterWhere = origWhere(condition as never);
+                            return {
+                              returning: async (fields: unknown) => {
+                                await allowPurgeContinue;
+                                return afterWhere.returning(fields as never);
+                              },
+                            };
+                          },
+                        };
+                      }
+                      return builder;
+                    };
+                  }
+                  return Reflect.get(txTarget, txProp, txReceiver);
+                },
+              });
+              return fn(txProxy);
+            });
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const s3 = createMemoryS3([...FIXTURE_S3_KEYS]);
+    const purgePromise = purgeFixtures({ db: wrappedDb, s3: s3.client, bucket: 'test-bucket', execute: true });
+    await atEventsDelete;
+
+    const partitionPromise = ensureEventsPartition(db, day);
+    try {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const rows = (await db.execute(sql`
+          SELECT count(*)::int AS "waiting"
+          FROM pg_locks l
+          JOIN pg_class c ON c.oid = l.relation
+          WHERE NOT l.granted AND c.relname IN ('users', 'games', 'events', 'events_default')
+        `)) as unknown as Array<{ waiting: number }>;
+        if ((rows[0]?.waiting ?? 0) > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    } finally {
+      resumePurge();
+    }
+
+    const [purgeResult, partitionResult] = await Promise.allSettled([purgePromise, partitionPromise]);
+    await db.execute(sql.raw(`DROP TABLE IF EXISTS "${partitionName}"`));
+
+    expect(purgeResult.status).toBe('fulfilled');
+    expect(partitionResult).toEqual({ status: 'fulfilled', value: partitionName });
   });
 });
