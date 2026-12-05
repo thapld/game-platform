@@ -66,6 +66,25 @@ check_health() {
   "${health[@]}" "$origin/api/health" >/dev/null
 }
 
+dump_unhealthy_logs() {
+  local sha=$1
+  shift
+  local ps_out matched=0 svc state health_status
+  compose "$sha" ps -a "$@" >&2 || true
+  ps_out=$(compose "$sha" ps -a --format '{{.Service}}|{{.State}}|{{.Health}}' "$@" 2>/dev/null || true)
+  while IFS='|' read -r svc state health_status; do
+    [ -n "$svc" ] || continue
+    if [ "$state" != running ] || { [ -n "$health_status" ] && [ "$health_status" != healthy ]; }; then
+      matched=1
+      printf '=== Logs for %s (state=%s health=%s) ===\n' "$svc" "$state" "${health_status:-none}" >&2
+      compose "$sha" logs --no-color --tail 40 "$svc" >&2 || true
+    fi
+  done <<< "$ps_out"
+  if [ "$matched" -eq 0 ]; then
+    compose "$sha" logs --no-color --tail 20 "$@" >&2 || true
+  fi
+}
+
 restore() {
   compose "$1" up -d --remove-orphans --wait --wait-timeout 180 --no-deps api web worker game-edge caddy &&
     check_health
@@ -107,7 +126,10 @@ if [ "${GP_DEPLOY_MODE:-production}" = local ]; then
 else
   compose "$target" pull
 fi
-compose "$target" up -d --wait --wait-timeout 150 postgres redis rustfs
+if ! compose "$target" up -d --wait --wait-timeout 150 postgres redis rustfs; then
+  dump_unhealthy_logs "$target" postgres redis rustfs
+  exit 1
+fi
 
 start_release() {
   compose "$target" run --rm -T --no-deps migrate &&
@@ -124,6 +146,7 @@ if start_release; then
   printf 'Deployed %s\n' "$target"
 else
   echo "Release $target failed." >&2
+  dump_unhealthy_logs "$target" api web worker game-edge caddy
   if [ -n "$current" ]; then
     restore "$current" && printf 'Restored %s\n' "$current" || echo "Automatic rollback failed" >&2
   else

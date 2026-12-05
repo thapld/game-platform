@@ -1,3 +1,4 @@
+/* global console */
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -102,6 +103,37 @@ async function verifyBootstrapValidation(envPath) {
   console.log('Verified bootstrap-vps.sh per-host TLS validation (positive and negative cases)');
 }
 
+function verifyProdComposeSecurityOpt(envPath) {
+  const raw = run('docker', ['compose', '--env-file', envPath, '-f', 'infra/docker-compose.prod.yml', 'config', '--format', 'json'], { capture: true });
+  const rendered = JSON.parse(raw);
+  const services = rendered?.services ?? {};
+  const postgres = services.postgres;
+  if (!postgres) throw new Error('Rendered infra/docker-compose.prod.yml is missing services.postgres');
+  if (postgres.image !== 'postgres:16-alpine') {
+    throw new Error(`Expected postgres image postgres:16-alpine, got ${String(postgres.image)}`);
+  }
+  const pgSec = postgres.security_opt;
+  if (!Array.isArray(pgSec) || pgSec.length !== 1 || pgSec[0] !== 'seccomp:unconfined') {
+    throw new Error(`Expected postgres security_opt to be ["seccomp:unconfined"], got ${JSON.stringify(pgSec)}`);
+  }
+  const pgHealthTest = postgres.healthcheck?.test;
+  if (!Array.isArray(pgHealthTest) || !pgHealthTest.some((part) => typeof part === 'string' && part.includes('pg_isready'))) {
+    throw new Error(`Expected postgres healthcheck.test to reference pg_isready, got ${JSON.stringify(pgHealthTest)}`);
+  }
+  const expectedOthers = ['redis', 'rustfs', 'migrate', 'api', 'web', 'worker', 'game-edge', 'caddy'];
+  for (const name of expectedOthers) {
+    if (!services[name]) throw new Error(`Rendered infra/docker-compose.prod.yml is missing services.${name}`);
+  }
+  for (const [name, svc] of Object.entries(services)) {
+    if (name === 'postgres') continue;
+    const sec = svc?.security_opt;
+    if (sec !== undefined && (!Array.isArray(sec) || sec.length > 0)) {
+      throw new Error(`Expected services.${name} to have no security_opt, got ${JSON.stringify(sec)}`);
+    }
+  }
+  console.log('Verified infra/docker-compose.prod.yml scopes security_opt ["seccomp:unconfined"] to postgres only');
+}
+
 const compose = (args, options) => run('docker', [...command, ...args], options);
 const randomSecret = () => randomBytes(24).toString('hex');
 const adminEmail = 'qa-smoke@example.test';
@@ -133,6 +165,7 @@ try {
   };
   await writeFile(envFile, Object.entries(values).map(([key, value]) => `${key}='${value}'`).join('\n') + '\n', { mode: 0o600 });
   await verifyBootstrapValidation(envFile);
+  verifyProdComposeSecurityOpt(envFile);
   await writeFile(override, `services:
   mailpit:
     image: axllent/mailpit:v1.27

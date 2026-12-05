@@ -29,6 +29,9 @@ services:
   postgres:
     <<: *runtime
     image: postgres:16-alpine
+    # CentOS 7.9 (kernel 3.10.0-1160) + Docker 26 default seccomp returns EPERM during initdb
+    # (postmaster.pid / pg_wal); scoped to postgres only per DECISIONS.md D36. Remove after OS upgrade.
+    security_opt: ["seccomp:unconfined"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-gp}
       POSTGRES_DB: ${POSTGRES_DB:-game_platform}
