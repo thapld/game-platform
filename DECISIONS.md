@@ -55,3 +55,10 @@ Nhật ký quyết định đã chốt. Mỗi dòng gồm ngày, quyết định
 
 ## 2026-12-04: v1.1 định tuyến production
 - D30. **Caddy chuyển trực tiếp `/api/*` sang Fastify** trên host `play.demover.site`, thay phần Next rewrite của D26 ở production. Giữ nguyên đường dẫn và origin công khai. T6 kiểm tra upload multipart qua Caddy trong `pnpm prod:smoke`. Next giữ rewrite cho môi trường local.
+
+## 2026-12-04: Năm màn Stitch mới
+- D31. **Cấu hình theo game:** bổ sung chế độ màn hình và công tắc pre-roll, rewarded ở cấp game. Wizard và trang chi tiết Studio dùng cấu hình lưu thật qua API và DB. Việc tạo hoặc chạy migration được duyệt riêng khi triển khai.
+- D32. **Tài liệu SDK:** công khai tại `/docs/sdk`, có đường dẫn từ Studio và ví dụ theo `GPSDK` v1 đang phát hành.
+- D33. **Đăng ký:** áp dụng bố cục Stitch, giữ xác nhận 13+, Google và email/password theo D13, cùng các đường dẫn chính sách hiện có.
+- D34. **Nghiệm thu năm màn:** dùng Playwright E2E và visual ở 1280px và 390px. Giữ ngưỡng visual hiện hành.
+- 2026-12-05: Approved allowlist widening for `apps/api/test/catalog.test.ts` — REVIEW.md Findings 2 & 5, testing `CatalogGame` type safety and public `/v1/games` payload invariance without exposing playback settings.

@@ -8,6 +8,7 @@ export interface AdProvider {
 
 export function createAdController({
   provider, fallback, cooldownMs = 180_000, now = Date.now, hasAdblock = () => false, onImpression,
+  prerollEnabled = true, rewardedEnabled = true,
 }: {
   provider: AdProvider;
   fallback?: AdProvider;
@@ -15,11 +16,16 @@ export function createAdController({
   now?: () => number;
   hasAdblock?: () => boolean;
   onImpression?: (placement: Placement) => void;
+  prerollEnabled?: boolean;
+  rewardedEnabled?: boolean;
 }) {
   let lastAd = -Infinity;
   let active: AbortController | undefined;
 
   async function show(placement: Placement, onStarted: () => void): Promise<AdResult> {
+    if ((placement === 'preroll' && !prerollEnabled) || (placement === 'rewarded' && !rewardedEnabled)) {
+      return 'adsDisabled';
+    }
     if (active || (placement === 'midgame' && now() - lastAd < cooldownMs)) return 'adCooldown';
     const controller = new AbortController();
     active = controller;

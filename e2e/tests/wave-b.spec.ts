@@ -300,3 +300,133 @@ test('the studio dashboard shows the average SDK launch time', async ({ browser 
     await context.close();
   }
 });
+
+test('player applies displayMode, prerollEnabled, rewardedEnabled, and session-start fallback', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const fixture = waveFixtures();
+  const studioContext = await browser.newContext({
+    baseURL: portalOrigin,
+    extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.112' },
+  });
+  const qaContext = await browser.newContext({
+    baseURL: portalOrigin,
+    extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.113' },
+  });
+  const slug = `s3-play-${crypto.randomUUID().slice(0, 8)}`;
+  const title = `S3 Play ${slug.slice(-4)}`;
+
+  try {
+    const studioPage = await studioContext.newPage();
+    const qaPage = await qaContext.newPage();
+    await loginFixture(studioPage.request, fixture.studio);
+    await loginFixture(qaPage.request, fixture.qa);
+
+    const { studios } = await (await studioPage.request.get('/api/studio')).json() as {
+      studios: Array<{ id: string; status: string }>;
+    };
+    const studioId = studios.find((s) => s.status === 'approved')?.id;
+    expect(studioId).toBeTruthy();
+
+    const { game } = await post(studioPage.request, `/api/studio/${studioId}/games`, {
+      slug,
+      title: { en: title, vi: title },
+      description: { en: 'Playback settings verification.', vi: 'Kiểm thử cấu hình chơi.' },
+      categoryId: 'action', coverUrl: '', controls: [], backendOrigins: [], achievements: [], leaderboards: [],
+    });
+
+    const patchRes = await studioPage.request.patch(`/api/studio/games/${game.id}/settings`, {
+      headers: { origin: portalOrigin },
+      data: { displayMode: 'portrait', prerollEnabled: false, rewardedEnabled: false },
+    });
+    expect(patchRes.ok(), await patchRes.text()).toBe(true);
+
+    const zip = await sampleArchive();
+    const uploaded = await studioPage.request.post(`/api/studio/games/${game.id}/builds`, {
+      headers: { origin: portalOrigin },
+      multipart: { version: '1.0.0', file: { name: 'build.zip', mimeType: 'application/zip', buffer: zip } },
+    });
+    expect(uploaded.status()).toBe(201);
+    const { build } = await uploaded.json() as { build: { id: string } };
+    await expect.poll(async () => (await studioPage.request.get(`/api/studio/builds/${build.id}/preview`)).status(), { timeout: 20_000 }).toBe(200);
+    await post(studioPage.request, `/api/studio/builds/${build.id}/tested`, {});
+    await post(studioPage.request, `/api/studio/builds/${build.id}/submit`, {});
+
+    await qaPage.goto('/admin');
+    await qaPage.getByRole('button', { name: new RegExp(title) }).click();
+    await qaPage.getByRole('button', { name: 'Open preview' }).click();
+    const qaFrame = qaPage.frameLocator('iframe');
+    await expect(qaFrame.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+    await qaFrame.getByRole('button', { name: 'Start game' }).click();
+    await qaPage.getByRole('button', { name: 'Publish build' }).click();
+    await expect(qaPage.getByRole('status')).toContainText('Build published.');
+    await expect.poll(async () => (await page.request.get(`/game/${slug}`)).status(), { timeout: 15_000 }).toBe(200);
+
+    // 1) Portrait + preroll disabled + rewarded disabled.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/game/${slug}`);
+    await page.getByRole('button', { name: 'Start playing' }).click();
+    await expect(page.getByRole('dialog', { name: 'Advertisement' })).toHaveCount(0);
+
+    const player = page.getByTestId('player');
+    await expect(player).toHaveAttribute('data-display-mode', 'portrait');
+    await expect(player).toHaveAttribute('data-frame-orientation', 'portrait');
+    const gameIframe = page.locator(`iframe[title="${title}"]`);
+    const frameLocator = page.frameLocator(`iframe[title="${title}"]`);
+    await expect(frameLocator.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+
+    const box = await gameIframe.boundingBox();
+    expect(box).not.toBeNull();
+    expect(Math.abs((box!.width / box!.height) - (9 / 16))).toBeLessThan(0.05);
+
+    const rewardedOutcome = await frameLocator.locator('body').evaluate(() => new Promise<{ finished: boolean; error: string | null }>((resolve) => {
+      const sdk = (window as Window & {
+        GPSDK?: { ad: { requestAd(type: 'midgame' | 'rewarded', cb: { adFinished?: () => void; adError?: (code: string) => void }): void } };
+      }).GPSDK!;
+      sdk.ad.requestAd('rewarded', {
+        adFinished: () => resolve({ finished: true, error: null }),
+        adError: (code) => resolve({ finished: false, error: code }),
+      });
+    }));
+    expect(rewardedOutcome).toEqual({ finished: false, error: 'adsDisabled' });
+
+    // 2) Update to adaptive + preroll/rewarded enabled applies on next session and adapts to rotation.
+    await studioPage.request.patch(`/api/studio/games/${game.id}/settings`, {
+      headers: { origin: portalOrigin },
+      data: { displayMode: 'adaptive', prerollEnabled: true, rewardedEnabled: true },
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/game/${slug}`);
+    await page.getByRole('button', { name: 'Start playing' }).click();
+    await expect(page.getByRole('dialog', { name: 'Advertisement' })).toBeVisible();
+    await page.getByRole('button', { name: 'Continue to game' }).click();
+    await expect(player).toHaveAttribute('data-display-mode', 'adaptive');
+    await expect(player).toHaveAttribute('data-frame-orientation', 'portrait');
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(player).toHaveAttribute('data-frame-orientation', 'landscape');
+
+    // 3) Session-start failure fallback keeps game playable in landscape, skips preroll, disables rewarded.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.route('**/api/player/sessions/start', (route) => route.abort());
+    await page.goto(`/game/${slug}`);
+    await page.getByRole('button', { name: 'Start playing' }).click();
+    await expect(page.getByRole('dialog', { name: 'Advertisement' })).toHaveCount(0);
+    await expect(player).toHaveAttribute('data-display-mode', 'landscape');
+    await expect(player).toHaveAttribute('data-frame-orientation', 'landscape');
+    await expect(frameLocator.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+    const fallbackRewarded = await frameLocator.locator('body').evaluate(() => new Promise<string>((resolve) => {
+      const sdk = (window as Window & {
+        GPSDK?: { ad: { requestAd(type: 'midgame' | 'rewarded', cb: { adFinished?: () => void; adError?: (code: string) => void }): void } };
+      }).GPSDK!;
+      sdk.ad.requestAd('rewarded', {
+        adFinished: () => resolve('finished'),
+        adError: (code) => resolve(code),
+      });
+    }));
+    expect(fallbackRewarded).toBe('adsDisabled');
+  } finally {
+    await studioContext.close();
+    await qaContext.close();
+  }
+});

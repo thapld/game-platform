@@ -7,6 +7,13 @@ export type GameControl = { keys: string; label: LocalizedText; mobile?: boolean
 
 const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 export const catalogStatus = pgEnum('catalog_status', ['draft', 'published', 'archived']);
+export const gameDisplayMode = pgEnum('game_display_mode', ['landscape', 'portrait', 'adaptive']);
+export type GameDisplayMode = (typeof gameDisplayMode.enumValues)[number];
+export type GamePlaybackSettings = {
+  displayMode: GameDisplayMode;
+  prerollEnabled: boolean;
+  rewardedEnabled: boolean;
+};
 
 export const categories = pgTable('categories', {
   id: text().primaryKey(),
@@ -31,6 +38,9 @@ export const games = pgTable('games', {
   liveBuildId: text('live_build_id'),
   studioId: text('studio_id').notNull(),
   studioName: text('studio_name').notNull().default(''),
+  displayMode: gameDisplayMode('display_mode').notNull().default('landscape'),
+  prerollEnabled: boolean('preroll_enabled').notNull().default(true),
+  rewardedEnabled: boolean('rewarded_enabled').notNull().default(true),
   featuredRank: integer('featured_rank'),
   catalogRank: integer('catalog_rank').notNull().default(0),
   playerCount: integer('player_count').notNull().default(0),
@@ -54,7 +64,8 @@ export const catalogGameColumns = {
   featuredRank: games.featuredRank, catalogRank: games.catalogRank, playerCount: games.playerCount,
   rating: games.rating, badge: games.badge, updatedAt: games.updatedAt,
 };
-export type CatalogGame = Omit<typeof games.$inferSelect, 'status' | 'studioId' | 'searchTitle' | 'searchDocument' | 'updatedAt' | 'firstPublishedAt'> & { updatedAt: string; firstPublishedAt: string | null };
+type CatalogGameRow = Pick<typeof games.$inferSelect, keyof typeof catalogGameColumns>;
+export type CatalogGame = Omit<CatalogGameRow, 'updatedAt' | 'firstPublishedAt'> & { updatedAt: string; firstPublishedAt: string | null };
 export type CatalogCategory = typeof categories.$inferSelect;
 export type CatalogPage = { games: CatalogGame[]; categories: CatalogCategory[]; total: number };
 export type CatalogDetail = { game: CatalogGame; related: CatalogGame[]; category: CatalogCategory };

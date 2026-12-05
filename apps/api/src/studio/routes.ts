@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import { catalogGameColumns, categories, games } from '@gp/db/catalog';
+import { catalogGameColumns, categories, games, type GamePlaybackSettings } from '@gp/db/catalog';
 import { builds, gameBackendDomains, studioGameDefinitions, studioMembers, studios, studioAgreements } from '@gp/db/studio';
 import { STUDIO_AGREEMENT_VERSION } from '@gp/db/studio-agreement';
 import { gameOriginPatternFrom } from '@gp/hosting/origin';
@@ -10,7 +10,7 @@ import multipart from '@fastify/multipart';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { coverStorage, coverWidths, maxCoverBytes } from '../catalog/covers.js';
-import { buildVersion, entityId, gameInput, gameMetadata, studioInput, type GameMetadata } from './input.js';
+import { buildVersion, entityId, gameInput, gameMetadata, gameSettingsInput, studioInput, type GameMetadata } from './input.js';
 import { buildLimit, studioUploads, UploadRejected } from './uploads.js';
 
 class StudioError extends Error {
@@ -30,6 +30,11 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 const zipTypes = new Set(['application/zip', 'application/x-zip-compressed', 'application/x-zip', 'application/zip-compressed']);
 
 const publicGame = { ...catalogGameColumns, status: games.status, studioId: games.studioId };
+const gameSettingsColumns = {
+  displayMode: games.displayMode,
+  prerollEnabled: games.prerollEnabled,
+  rewardedEnabled: games.rewardedEnabled,
+};
 type User = NonNullable<Awaited<ReturnType<FastifyInstance['portalUser']>>>;
 type Params<T extends string> = { Params: Record<T, string> };
 
@@ -145,12 +150,31 @@ export async function studioRoutes(app: FastifyInstance) {
 
   app.get<Params<'gameId'>>('/api/studio/games/:gameId', async (request) => {
     const game = await memberGame(users.get(request)!.id, parse(entityId, request.params.gameId));
-    return { game: await gameWithDefinitions(game) };
+    const [detail, [settings], gameBuilds] = await Promise.all([
+      gameWithDefinitions(game),
+      db.select(gameSettingsColumns).from(games).where(eq(games.id, game.id)),
+      db.select().from(builds).where(eq(builds.gameId, game.id)).orderBy(desc(builds.createdAt)),
+    ]);
+    return { game: detail, settings, builds: gameBuilds, maxBuildBytes: buildLimit() };
   });
 
   app.put<Params<'gameId'>>('/api/studio/games/:gameId', async (request) => {
     const game = await memberGame(users.get(request)!.id, parse(entityId, request.params.gameId));
     return { game: await saveGame(request, game.id, parse(gameMetadata, request.body)) };
+  });
+
+  app.patch<Params<'gameId'>>('/api/studio/games/:gameId/settings', async (request) => {
+    const game = await memberGame(users.get(request)!.id, parse(entityId, request.params.gameId));
+    const patch = parse(gameSettingsInput, request.body);
+    const updates: Partial<Pick<typeof games.$inferInsert, keyof GamePlaybackSettings | 'updatedAt'>> = {
+      updatedAt: new Date(),
+    };
+    if (patch.displayMode !== undefined) updates.displayMode = patch.displayMode;
+    if (patch.prerollEnabled !== undefined) updates.prerollEnabled = patch.prerollEnabled;
+    if (patch.rewardedEnabled !== undefined) updates.rewardedEnabled = patch.rewardedEnabled;
+    const [settings] = await db.update(games).set(updates).where(eq(games.id, game.id)).returning(gameSettingsColumns);
+    if (!settings) throw new StudioError('Game not found', 404);
+    return { settings };
   });
 
   app.post<Params<'gameId'>>('/api/studio/games/:gameId/cover', async (request, reply) => {
@@ -289,6 +313,20 @@ export async function studioRoutes(app: FastifyInstance) {
     } catch (error) {
       request.log.error({ err: error, buildId: id }, 'Build enqueue failed');
       throw new StudioError('Build queue unavailable. Retry submission.', 503);
+    }
+    const [current] = await db.select().from(builds).where(eq(builds.id, id));
+    return { build: current ?? build };
+  });
+
+  app.post<Params<'buildId'>>('/api/studio/builds/:buildId/retry-checks', async (request) => {
+    const id = parse(entityId, request.params.buildId);
+    const build = await memberBuild(id, users.get(request)!);
+    if (build.status !== 'uploaded') return { build };
+    try {
+      await uploads.enqueue(id);
+    } catch (error) {
+      request.log.error({ err: error, buildId: id }, 'Build enqueue failed');
+      throw new StudioError('Build queue unavailable. Retry checks.', 503);
     }
     const [current] = await db.select().from(builds).where(eq(builds.id, id));
     return { build: current ?? build };

@@ -6,6 +6,14 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { GameAuthPrompt } from '../../../(auth)/game-auth-prompt';
 import { AccountLinkPrompt, type AccountLinkAnswer } from './account-link-prompt';
 import { Link } from '../../../../../i18n/navigation';
+import {
+  DEFAULT_PLAYBACK_SETTINGS,
+  frameStageClass,
+  frameViewportStyle,
+  resolveFrameOrientation,
+  resolveSessionPlaybackSettings,
+  type GamePlaybackSettings,
+} from '../../../game-frame';
 import { playButton } from '../../cards';
 import { googleAdProvider, prepareGoogleAds } from './google-ads';
 import { catalogCopy, formatPlayers, type Locale } from '../../copy';
@@ -52,6 +60,24 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
   }, []);
   const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
   const [notice, setNotice] = useState(false);
+  const [settings, setSettings] = useState<GamePlaybackSettings>(DEFAULT_PLAYBACK_SETTINGS);
+  const [viewport, setViewport] = useState({ width: 1280, height: 900 });
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncViewport = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === stage.current);
+    syncViewport();
+    syncFullscreen();
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+    };
+  }, []);
 
   useEffect(() => {
     const overlay = dialog.current;
@@ -154,15 +180,21 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ gameId }),
     })
-      .then(async (res) => (res.ok ? res.json() as Promise<{ sessionId: string }> : null))
-      .then((data) => {
-        if (data?.sessionId) sessionIdRef.current = data.sessionId;
-        return data?.sessionId ?? null;
+      .then(async (res) => {
+        if (!res.ok) return { sessionId: null, settings: resolveSessionPlaybackSettings(false) };
+        const data = await res.json().catch(() => null) as { sessionId?: unknown; settings?: unknown } | null;
+        return {
+          sessionId: typeof data?.sessionId === 'string' ? data.sessionId : null,
+          settings: resolveSessionPlaybackSettings(true, data),
+        };
       })
-      .catch(() => null);
-    sessionPromiseRef.current = sessionPromise;
-    await sessionPromise;
+      .catch(() => ({ sessionId: null, settings: resolveSessionPlaybackSettings(false) }));
+    sessionPromiseRef.current = sessionPromise.then((result) => result.sessionId);
+    const session = await sessionPromise;
     if (!mountedRef.current) return;
+    if (session.sessionId) sessionIdRef.current = session.sessionId;
+    const resolvedSettings = session.settings;
+    setSettings(resolvedSettings);
 
     const overlay = (placement: Placement, signal: AbortSignal, creative?: HouseCreative) => new Promise<boolean>((resolve) => {
       function finish(completed: boolean) {
@@ -183,6 +215,8 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
         : adMode === 'house' ? houseAds : { show: async () => 'adsDisabled' },
       fallback: google ? houseAds : undefined,
       onImpression: () => { void trackEvent('adImpression'); },
+      prerollEnabled: resolvedSettings.prerollEnabled,
+      rewardedEnabled: resolvedSettings.rewardedEnabled,
     });
     controller.current = ads;
     bridge.current = createHostBridge({
@@ -219,6 +253,7 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
       onLaunch(ms) { void trackEvent('launch', { ms }); },
     });
     await ads.show('preroll', () => undefined);
+    if (!mountedRef.current) return;
     setState('loading');
   }
 
@@ -233,6 +268,8 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
   }
 
   const mounted = state === 'loading' || state === 'ready' || state === 'playing';
+  const orientation = mounted ? resolveFrameOrientation(settings.displayMode, viewport) : 'landscape';
+  const frameStyle = mounted ? frameViewportStyle(orientation, isFullscreen) : undefined;
   const icon = 'grid size-9 shrink-0 place-items-center rounded-md bg-light-surface-container-lowest shadow-sm dark:bg-dark-surface-container';
   const action = 'flex min-h-8 items-center gap-1 rounded-md bg-light-surface-container-low px-3 text-label-md dark:bg-dark-surface-container';
 
@@ -243,14 +280,16 @@ export function CatalogPlayer({ locale, title, image, gameId, gameUrl, playerCou
         <span className="truncate font-headline text-title-md">{title}</span>
         <button type="button" aria-label={copy.fullscreen} onClick={fullscreen} className={icon}><Maximize size={17} aria-hidden /></button>
       </header>
-      <section data-testid="player" data-game-state={state} aria-label={title} className="overflow-hidden rounded-lg bg-light-surface-container-lowest shadow-md dark:bg-dark-surface-container-lowest">
-        <div ref={stage} className={`relative flex aspect-video w-full items-center justify-center overflow-hidden bg-dark-surface ${mounted ? 'max-lg:min-h-[25rem]' : ''}`}>
+      <section data-testid="player" data-game-state={state} data-display-mode={settings.displayMode} data-frame-orientation={orientation} aria-label={title} className="overflow-hidden rounded-lg bg-light-surface-container-lowest shadow-md dark:bg-dark-surface-container-lowest">
+        <div ref={stage} className={frameStageClass(orientation, mounted)}>
           {mounted && gameUrl ? (
             <>
-            <h1 className="sr-only">{title}</h1>
-            <iframe ref={iframe} src={gameUrl} title={title} className="h-full w-full"
-              sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups allow-popups-to-escape-sandbox"
-              allow="fullscreen; autoplay; gamepad" allowFullScreen />
+              <h1 className="sr-only">{title}</h1>
+              <div className="absolute inset-0 flex items-center justify-center [container-type:size]">
+                <iframe ref={iframe} src={gameUrl} title={title} style={frameStyle} className={frameStyle ? 'border-0' : 'h-full w-full'}
+                  sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups allow-popups-to-escape-sandbox"
+                  allow="fullscreen; autoplay; gamepad" allowFullScreen />
+              </div>
             </>
           ) : (
             <>

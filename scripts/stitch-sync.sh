@@ -20,6 +20,11 @@ NAMES = {
   "node_16874533137910833766": "ad-overlay-desktop","node_17272883101188201249": "ad-overlay-mobile",
   "node_14850993356221433433": "studio-desktop",    "node_7449685538632781435": "studio-mobile",
   "node_581303820245956570": "admin-qa-desktop",    "node_3693621091673214215": "admin-qa-mobile",
+  "node_8291233617338251558": "register-desktop",   "node_11689607417756744593": "register-mobile",
+  "node_16843892775948255463": "forgot-password-desktop", "node_6378960864445147149": "forgot-password-mobile",
+  "node_8970256790779550737": "studio-upload-desktop", "node_1481072218549132868": "studio-upload-mobile",
+  "node_15364137007538439957": "studio-game-desktop", "node_4396866684118181283": "studio-game-mobile",
+  "node_1017645845464435286": "sdk-docs-desktop",   "node_10798635208217877134": "sdk-docs-mobile",
 }
 def slug(label):
     label = label.split("—", 1)[-1].replace("đ", "d").replace("Đ", "D")

@@ -44,11 +44,11 @@ Player profiles (`/profile`) track XP (`200 * level + 200` per level), achieveme
 
 The SDK returns the signed user ID and username. A game backend verifies the RS256 token with `<PORTAL_ORIGIN>/.well-known/jwks.json` and checks the portal issuer, its own game ID as the audience, the `gp-game+jwt` token type, and expiry. Signing out ends the portal session and prevents further issuance. Already-issued game tokens expire after at most one hour.
 
-The portal serves the browser SDK at `/sdk/v1.js`. Game builds load from separate origins configured by the game-edge origin pattern.
+The portal serves the browser SDK at `/sdk/v1.js` and public integration documentation at `/docs/sdk` (localized under `/vi/docs/sdk`). Game builds load from separate origins configured by the game-edge origin pattern.
 
 ## Studio and QA
 
-A verified user can request a studio at `/studio` after accepting the publishing agreement. A user with the `qa` or `admin` role grants studio access from `/admin`. The studio can then create game metadata and submit a ZIP containing the HTML5 build. Build checks run in the BullMQ worker started by `pnpm dev`. After the automatic checks pass, the studio plays the private preview and submits the build for review. QA plays its own preview before publishing. Admins curate featured games and manage rollback or delisting at `/admin/featured`, and manage fallback creatives at `/admin/house-ads`. The QA report queue is at `/admin/reports`.
+A verified user can request a studio at `/studio` after accepting the publishing agreement. A user with the `qa` or `admin` role grants studio access from `/admin`. Approved studios manage each game at `/studio/games/<gameId>` (build history, cover art, metadata, `displayMode`, `prerollEnabled`, and `rewardedEnabled` playback settings) and submit builds through the 3-step upload wizard at `/studio/games/<gameId>/builds/new`. Build checks run in the BullMQ worker started by `pnpm dev`. After the automatic checks pass, the studio plays the private preview and submits the build for review. QA plays its own preview before publishing. Admins curate featured games and manage rollback or delisting at `/admin/featured`, and manage fallback creatives at `/admin/house-ads`. The QA report queue is at `/admin/reports`.
 
 The API and build worker use the same Redis `REDIS_URL`, optional `BUILD_QUEUE_PREFIX`, and S3 bucket credentials. Set a shared `GAME_PREVIEW_SECRET` of at least 32 characters on the API and game-edge server in production. Preview URLs expire after 15 minutes and use a different origin for every build. Keep game assets relative to the build entry point so they load under the preview and published paths.
 
@@ -65,7 +65,7 @@ pnpm visual
 
 Playwright builds and starts the portal in production mode on port 3100 (with `ENABLE_DEV_PLAYER=true`), the API on 4100, game-edge on 8877, and the BullMQ worker. The email test uses Mailpit. The runner seeds a separate `game_platform_e2e` database and `game-builds-e2e` bucket. On an external Postgres instance, set `CATALOG_E2E_DATABASE_URL` to an existing database reserved for these fixtures.
 
-Open `e2e/visual-report/index.html` for all 16 Stitch references and the comparisons for home, browse, game details, preroll, sign-in, Studio, and QA at 1280px and 390px. Each comparison must meet the 12% pixel threshold. Set `VISUAL_MAX_DIFF_PERCENT` to override it. The comparison reroutes broken reference images to matching files from the local Stitch export when available.
+Open `e2e/visual-report/index.html` for all 26 Stitch references and the comparisons for home, browse, game details, preroll, sign-in, register, forgot-password, Studio dashboard, Studio game details, Studio upload wizard, SDK docs, and QA at 1280px and 390px. Each comparison must meet the 12% pixel threshold. Set `VISUAL_MAX_DIFF_PERCENT` to override it. The comparison reroutes broken reference images to matching files from the local Stitch export when available.
 
 ## Production packaging
 

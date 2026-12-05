@@ -113,3 +113,48 @@ test('the game page records the SDK launch time and uncaught game errors', async
     await close();
   }
 });
+
+test('public SDK docs render v1 signatures in both locales, link from Studio, and handle copy states', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __copied?: string; __clipFail?: boolean }).__clipFail = false;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          const state = window as unknown as { __copied?: string; __clipFail?: boolean };
+          if (state.__clipFail) throw new Error('Clipboard denied');
+          state.__copied = text;
+        },
+      },
+    });
+  });
+
+  await page.goto('/docs/sdk');
+  await expect(page.getByRole('heading', { name: 'GPSDK v1 Integration Documentation' })).toBeVisible();
+  await expect(page.locator('#quickstart')).toContainText('https://play.demover.site/sdk/v1.js');
+  await expect(page.locator('#quickstart')).toContainText('window.GPSDK.init()');
+  await expect(page.locator('#lifecycle')).toContainText('gameplayStart()');
+  await expect(page.locator('#ads-api')).toContainText("ad.requestAd('rewarded'");
+  await expect(page.locator('#ads-api')).toContainText("'adsDisabled'");
+  await expect(page.locator('#leaderboard-api')).toContainText("leaderboard.submitScore('high', 14850)");
+
+  await page.getByRole('link', { name: 'Ads API' }).click();
+  await expect(page).toHaveURL(/#ads-api$/);
+
+  const firstCopy = page.getByRole('button', { name: 'Copy' }).first();
+  await firstCopy.click();
+  await expect(page.getByRole('button', { name: 'Copied' }).first()).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __copied?: string }).__copied))
+    .toContain('https://play.demover.site/sdk/v1.js');
+
+  await page.evaluate(() => {
+    (window as unknown as { __clipFail?: boolean }).__clipFail = true;
+  });
+  await page.getByRole('button', { name: 'Copy' }).first().click();
+  await expect(page.getByRole('button', { name: 'Copy failed' }).first()).toBeVisible();
+
+  await page.goto('/vi/docs/sdk');
+  await expect(page.getByRole('heading', { name: 'Tài liệu tích hợp GPSDK v1' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sao chép' }).first()).toBeVisible();
+  await expect(page.locator('header').getByRole('link', { name: 'GPSDK v1' })).toHaveAttribute('href', '/vi/studio');
+});

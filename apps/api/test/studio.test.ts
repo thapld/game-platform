@@ -354,3 +354,259 @@ test('build uploads stream into S3 storage, enforce size and type, remove partia
     await close();
   }
 }, 60_000);
+
+test('GET /api/studio/games/:gameId, PATCH settings, and POST retry-checks enforce guards, partial updates, and queue boundaries', async () => {
+  const { randomUUID } = await import('node:crypto');
+  const { Queue } = await import('bullmq');
+  const { connectDatabase, databaseUrl } = await import('@gp/db');
+  const { users } = await import('@gp/db/auth');
+  const { categories, games } = await import('@gp/db/catalog');
+  const { builds, studioMembers, studios } = await import('@gp/db/studio');
+  const { eq, inArray } = await import('drizzle-orm');
+
+  const token = randomUUID().slice(0, 12);
+  const queuePrefix = `gp-s2-test-${token}`;
+  vi.stubEnv('BUILD_QUEUE_PREFIX', queuePrefix);
+  const owner = `s2-owner-${token}`;
+  const outsider = `s2-other-${token}`;
+  const studioId = `s2-studio-${token}`;
+  const otherStudioId = `s2-other-studio-${token}`;
+  const categoryId = `s2-cat-${token}`;
+  const gameId = `s2-game-${token}`;
+  const otherGameId = `s2-other-game-${token}`;
+  const buildOld = `s2-b1-${token}`;
+  const buildNew = `s2-b2-${token}`;
+  const buildReady = `s2-b3-${token}`;
+  const buildOther = `s2-bo-${token}`;
+  const origin = 'https://portal.example';
+  const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:56379';
+
+  const { db, close } = connectDatabase(databaseUrl());
+  const queue = new Queue<{ buildId: string }>('game-builds', {
+    prefix: queuePrefix,
+    connection: { url: redisUrl, maxRetriesPerRequest: 1 },
+  });
+  const app = Fastify();
+  app.decorate('db', db);
+  app.decorate('portalOrigin', origin);
+  app.decorate('portalUser', async (headers) => {
+    const id = headers.authorization;
+    if (id !== owner && id !== outsider) return null;
+    return { id, username: id, name: id, role: 'player', email: `${id}@example.com`, level: 1, xp: 0 };
+  });
+
+  try {
+    await app.register(studioRoutes);
+    await db.insert(users).values([owner, outsider].map((id) => ({ id, name: id, username: id, email: `${id}@example.com` })));
+    await db.insert(studios).values([
+      { id: studioId, name: 'S2 Studio', refCode: `ref-${token}`, status: 'approved' },
+      { id: otherStudioId, name: 'Other Studio', refCode: `refo-${token}`, status: 'pending' },
+    ]);
+    await db.insert(studioMembers).values([
+      { studioId, userId: owner },
+      { studioId: otherStudioId, userId: outsider },
+    ]);
+    await db.insert(categories).values({ id: categoryId, name: { en: 'Action', vi: 'Hành động' } });
+    await db.insert(games).values([
+      {
+        id: gameId, slug: gameId,
+        title: { en: 'S2 Game', vi: 'Game S2' }, description: { en: 'Desc', vi: 'Mô tả' },
+        categoryId, coverUrl: '', studioId, studioName: 'S2 Studio',
+      },
+      {
+        id: otherGameId, slug: otherGameId,
+        title: { en: 'Other Game', vi: 'Game khác' }, description: { en: 'Desc', vi: 'Mô tả' },
+        categoryId, coverUrl: '', studioId: otherStudioId, studioName: 'Other Studio',
+      },
+    ]);
+    const t1 = new Date('2026-12-01T00:00:00Z');
+    const t2 = new Date('2026-12-02T00:00:00Z');
+    const t3 = new Date('2026-12-03T00:00:00Z');
+    await db.insert(builds).values([
+      { id: buildOld, gameId, version: '1.0.0', size: 100, status: 'uploaded', createdAt: t1, updatedAt: t1 },
+      { id: buildNew, gameId, version: '1.0.1', size: 120, status: 'uploaded', createdAt: t2, updatedAt: t2 },
+      { id: buildReady, gameId, version: '1.0.2', size: 140, status: 'ready_for_review', createdAt: t3, updatedAt: t3 },
+      { id: buildOther, gameId: otherGameId, version: '1.0.0', size: 100, status: 'uploaded', createdAt: t3, updatedAt: t3 },
+    ]);
+
+    // Guards on GET /api/studio/games/:gameId.
+    expect((await app.inject({ url: `/api/studio/games/${gameId}` })).statusCode).toBe(401);
+    expect((await app.inject({ url: `/api/studio/games/${otherGameId}`, headers: { authorization: outsider } })).statusCode).toBe(403);
+    expect((await app.inject({ url: `/api/studio/games/${gameId}`, headers: { authorization: outsider } })).statusCode).toBe(404);
+    expect((await app.inject({ url: `/api/studio/games/missing-game`, headers: { authorization: owner } })).statusCode).toBe(404);
+
+    const detail = await app.inject({ url: `/api/studio/games/${gameId}`, headers: { authorization: owner } });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.headers['cache-control']).toBe('private, no-store');
+    expect(detail.json()).toMatchObject({
+      game: { id: gameId, slug: gameId },
+      settings: { displayMode: 'landscape', prerollEnabled: true, rewardedEnabled: true },
+      maxBuildBytes: expect.any(Number),
+    });
+    expect(detail.json().builds.map((b: { id: string }) => b.id)).toEqual([buildReady, buildNew, buildOld]);
+
+    // Guards on PATCH /api/studio/games/:gameId/settings.
+    expect((await app.inject({
+      method: 'PATCH', url: `/api/studio/games/${gameId}/settings`, headers: { origin }, payload: { displayMode: 'portrait' },
+    })).statusCode).toBe(401);
+    expect((await app.inject({
+      method: 'PATCH', url: `/api/studio/games/${gameId}/settings`,
+      headers: { origin: 'https://evil.example', authorization: owner }, payload: { displayMode: 'portrait' },
+    })).statusCode).toBe(403);
+    expect((await app.inject({
+      method: 'PATCH', url: `/api/studio/games/${otherGameId}/settings`,
+      headers: { origin, authorization: outsider }, payload: { displayMode: 'portrait' },
+    })).statusCode).toBe(403);
+    expect((await app.inject({
+      method: 'PATCH', url: `/api/studio/games/${gameId}/settings`,
+      headers: { origin, authorization: outsider }, payload: { displayMode: 'portrait' },
+    })).statusCode).toBe(404);
+    expect((await app.inject({
+      method: 'PATCH', url: `/api/studio/games/missing-game/settings`,
+      headers: { origin, authorization: owner }, payload: { displayMode: 'portrait' },
+    })).statusCode).toBe(404);
+
+    // Invalid payloads rejected with 400.
+    for (const bad of [{}, { extra: true }, { prerollEnabled: 'false' }, { displayMode: 'square' }]) {
+      expect((await app.inject({
+        method: 'PATCH', url: `/api/studio/games/${gameId}/settings`,
+        headers: { origin, authorization: owner }, payload: bad,
+      })).statusCode).toBe(400);
+    }
+
+    // Partial updates preserve untouched fields and support explicit false.
+    const p1 = await app.inject({
+      method: 'PATCH', url: `/api/studio/games/${gameId}/settings`,
+      headers: { origin, authorization: owner }, payload: { displayMode: 'portrait' },
+    });
+    expect(p1.statusCode).toBe(200);
+    expect(p1.json()).toEqual({ settings: { displayMode: 'portrait', prerollEnabled: true, rewardedEnabled: true } });
+
+    const p2 = await app.inject({
+      method: 'PATCH', url: `/api/studio/games/${gameId}/settings`,
+      headers: { origin, authorization: owner }, payload: { prerollEnabled: false },
+    });
+    expect(p2.statusCode).toBe(200);
+    expect(p2.json()).toEqual({ settings: { displayMode: 'portrait', prerollEnabled: false, rewardedEnabled: true } });
+
+    const [p3, p4] = await Promise.all([
+      app.inject({
+        method: 'PATCH', url: `/api/studio/games/${gameId}/settings`,
+        headers: { origin, authorization: owner }, payload: { displayMode: 'adaptive' },
+      }),
+      app.inject({
+        method: 'PATCH', url: `/api/studio/games/${gameId}/settings`,
+        headers: { origin, authorization: owner }, payload: { rewardedEnabled: false },
+      }),
+    ]);
+    expect(p3.statusCode).toBe(200);
+    expect(p4.statusCode).toBe(200);
+
+    // PUT metadata keeps saved settings intact.
+    const putRes = await app.inject({
+      method: 'PUT', url: `/api/studio/games/${gameId}`,
+      headers: { origin, authorization: owner },
+      payload: {
+        title: { en: 'S2 Updated', vi: 'S2 Cập nhật' },
+        description: { en: 'Desc 2', vi: 'Mô tả 2' },
+        categoryId, coverUrl: '',
+      },
+    });
+    expect(putRes.statusCode).toBe(200);
+    const afterPut = await app.inject({ url: `/api/studio/games/${gameId}`, headers: { authorization: owner } });
+    expect(afterPut.json().settings).toEqual({ displayMode: 'adaptive', prerollEnabled: false, rewardedEnabled: false });
+
+    // POST /api/studio/builds/:buildId/retry-checks: only re-enqueues uploaded builds.
+    expect((await app.inject({
+      method: 'POST', url: `/api/studio/builds/${buildNew}/retry-checks`,
+      headers: { origin, authorization: outsider },
+    })).statusCode).toBe(404);
+    expect((await app.inject({
+      method: 'POST', url: `/api/studio/builds/${buildOther}/retry-checks`,
+      headers: { origin, authorization: outsider },
+    })).statusCode).toBe(403);
+
+    const retryReady = await app.inject({
+      method: 'POST', url: `/api/studio/builds/${buildReady}/retry-checks`,
+      headers: { origin, authorization: owner },
+    });
+    expect(retryReady.statusCode).toBe(200);
+    expect(retryReady.json().build.status).toBe('ready_for_review');
+    expect(await queue.getJob(buildReady)).toBeUndefined();
+
+    const retryUploaded = await app.inject({
+      method: 'POST', url: `/api/studio/builds/${buildNew}/retry-checks`,
+      headers: { origin, authorization: owner },
+    });
+    expect(retryUploaded.statusCode).toBe(200);
+    expect(retryUploaded.json().build.status).toBe('uploaded');
+    expect((await queue.getJob(buildNew))?.data).toEqual({ buildId: buildNew });
+  } finally {
+    vi.unstubAllEnvs();
+    await app.close();
+    await queue.obliterate({ force: true }).catch(() => {});
+    await queue.close();
+    await db.delete(games).where(inArray(games.id, [gameId, otherGameId])).catch(() => {});
+    await db.delete(categories).where(eq(categories.id, categoryId)).catch(() => {});
+    await db.delete(studios).where(inArray(studios.id, [studioId, otherStudioId])).catch(() => {});
+    await db.delete(users).where(inArray(users.id, [owner, outsider])).catch(() => {});
+    await close();
+  }
+}, 60_000);
+
+test('POST /api/studio/builds/:buildId/retry-checks returns 503 when enqueue fails', async () => {
+  const { randomUUID } = await import('node:crypto');
+  const { Queue } = await import('bullmq');
+  const { connectDatabase, databaseUrl } = await import('@gp/db');
+  const { users } = await import('@gp/db/auth');
+  const { categories, games } = await import('@gp/db/catalog');
+  const { builds, studioMembers, studios } = await import('@gp/db/studio');
+  const { eq } = await import('drizzle-orm');
+
+  const token = randomUUID().slice(0, 12);
+  vi.stubEnv('BUILD_QUEUE_PREFIX', `gp-s2-qerr-${token}`);
+  const owner = `s2-qerr-owner-${token}`;
+  const studioId = `s2-qerr-studio-${token}`;
+  const categoryId = `s2-qerr-cat-${token}`;
+  const gameId = `s2-qerr-game-${token}`;
+  const buildId = `s2-qerr-build-${token}`;
+  const origin = 'https://portal.example';
+  const addSpy = vi.spyOn(Queue.prototype, 'add').mockRejectedValue(new Error('Queue unavailable'));
+
+  const { db, close } = connectDatabase(databaseUrl());
+  const app = Fastify();
+  app.decorate('db', db);
+  app.decorate('portalOrigin', origin);
+  app.decorate('portalUser', async () => ({
+    id: owner, username: owner, name: owner, role: 'player', email: `${owner}@example.com`, level: 1, xp: 0,
+  }));
+
+  try {
+    await app.register(studioRoutes);
+    await db.insert(users).values({ id: owner, name: owner, username: owner, email: `${owner}@example.com` });
+    await db.insert(studios).values({ id: studioId, name: 'Err Studio', refCode: `refe-${token}`, status: 'approved' });
+    await db.insert(studioMembers).values({ studioId, userId: owner });
+    await db.insert(categories).values({ id: categoryId, name: { en: 'Puzzle', vi: 'Giải đố' } });
+    await db.insert(games).values({
+      id: gameId, slug: gameId, title: { en: 'Err Game', vi: 'Lỗi' }, description: { en: 'D', vi: 'M' },
+      categoryId, coverUrl: '', studioId, studioName: 'Err Studio',
+    });
+    await db.insert(builds).values({ id: buildId, gameId, version: '1.0.0', size: 100, status: 'uploaded' });
+
+    const res = await app.inject({
+      method: 'POST', url: `/api/studio/builds/${buildId}/retry-checks`,
+      headers: { origin, authorization: owner },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(addSpy).toHaveBeenCalledOnce();
+  } finally {
+    addSpy.mockRestore();
+    vi.unstubAllEnvs();
+    await app.close();
+    await db.delete(games).where(eq(games.id, gameId)).catch(() => {});
+    await db.delete(categories).where(eq(categories.id, categoryId)).catch(() => {});
+    await db.delete(studios).where(eq(studios.id, studioId)).catch(() => {});
+    await db.delete(users).where(eq(users.id, owner)).catch(() => {});
+    await close();
+  }
+}, 30_000);

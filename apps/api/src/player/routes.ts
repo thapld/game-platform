@@ -79,7 +79,15 @@ export async function playerRoutes(app: FastifyInstance, options: { redisUrl?: s
 
   async function requirePublishedGame(gameId: string) {
     const [game] = await db
-      .select({ id: games.id, slug: games.slug, rating: games.rating, studioId: games.studioId })
+      .select({
+        id: games.id,
+        slug: games.slug,
+        rating: games.rating,
+        studioId: games.studioId,
+        displayMode: games.displayMode,
+        prerollEnabled: games.prerollEnabled,
+        rewardedEnabled: games.rewardedEnabled,
+      })
       .from(games)
       .where(and(eq(games.id, gameId), eq(games.status, 'published')))
       .limit(1);
@@ -413,7 +421,7 @@ export async function playerRoutes(app: FastifyInstance, options: { redisUrl?: s
 
   app.post('/api/player/sessions/start', async (request, reply) => {
     const { gameId } = parse(sessionStartBody, request.body);
-    await requirePublishedGame(gameId);
+    const game = await requirePublishedGame(gameId);
     const user = await app.portalUser(request.headers);
     const sessionId = randomUUID();
     const now = new Date();
@@ -428,7 +436,16 @@ export async function playerRoutes(app: FastifyInstance, options: { redisUrl?: s
     });
 
     const countNow = await playingNow.touch(gameId, sessionId, now.getTime());
-    return reply.code(201).send({ sessionId, gameId, playingNow: countNow });
+    return reply.code(201).send({
+      sessionId,
+      gameId,
+      playingNow: countNow,
+      settings: {
+        displayMode: game.displayMode,
+        prerollEnabled: game.prerollEnabled,
+        rewardedEnabled: game.rewardedEnabled,
+      },
+    });
   });
 
   app.post<Params<'sessionId'>>('/api/player/sessions/:sessionId/heartbeat', async (request) => {
