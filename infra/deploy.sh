@@ -40,6 +40,13 @@ if [ "${GP_DEPLOY_MODE:-production}" != local ]; then
   export GP_TLS_DIR=$root/certs CADDY_PORT=2443 CADDY_BIND=0.0.0.0
 fi
 [ -r "$GP_ENV_FILE" ] || { echo "Missing deployment environment file" >&2; exit 1; }
+tls_dir=${GP_TLS_DIR:-}
+if [ -z "$tls_dir" ]; then
+  tls_dir=$(awk '/^GP_TLS_DIR=/{v=substr($0, index($0,"=")+1)} END{gsub(/^['\''"]|['\''"]$/, "", v); print v}' "$GP_ENV_FILE")
+fi
+for tls_file in portal.pem portal-key.pem game.pem game-key.pem; do
+  [ -r "$tls_dir/$tls_file" ] || { echo "Missing TLS file: $tls_file" >&2; exit 1; }
+done
 
 compose() {
   local sha=$1

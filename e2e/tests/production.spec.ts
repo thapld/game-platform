@@ -1,6 +1,64 @@
+import { X509Certificate } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import tls from 'node:tls';
 import { expect, test, type Page } from '@playwright/test';
 import { sampleArchive } from '../support/wave.js';
 import { STUDIO_AGREEMENT_VERSION } from '@gp/db/studio-agreement';
+
+function inspectServerCert(port: number, servername: string, ca: string) {
+  return new Promise<{ fingerprint256: string; subjectaltname: string }>((resolve, reject) => {
+    const socket = tls.connect({
+      host: '127.0.0.1',
+      port,
+      servername,
+      ca,
+      rejectUnauthorized: true,
+    });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error(`TLS handshake timed out for ${servername}`));
+    }, 10_000);
+    socket.once('secureConnect', () => {
+      clearTimeout(timer);
+      const cert = socket.getPeerCertificate();
+      socket.end();
+      resolve({
+        fingerprint256: cert.fingerprint256,
+        subjectaltname: cert.subjectaltname ?? '',
+      });
+    });
+    socket.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
+
+test('Caddy presents distinct per-host TLS certificates by SNI', async () => {
+  const portalUrl = new URL(process.env.GP_SMOKE_ORIGIN!);
+  const port = Number(portalUrl.port || 443);
+  const portalHost = portalUrl.hostname;
+  const gameHost = process.env.GP_SMOKE_GAME_HOST!;
+  const portalPem = await readFile(process.env.GP_SMOKE_PORTAL_CERT!, 'utf8');
+  const gamePem = await readFile(process.env.GP_SMOKE_GAME_CERT!, 'utf8');
+  const expectedPortal = new X509Certificate(portalPem);
+  const expectedGame = new X509Certificate(gamePem);
+
+  expect(expectedPortal.fingerprint256).not.toBe(expectedGame.fingerprint256);
+
+  const presentedPortal = await inspectServerCert(port, portalHost, portalPem);
+  expect(presentedPortal.fingerprint256).toBe(expectedPortal.fingerprint256);
+  expect(presentedPortal.subjectaltname).toContain(`DNS:${portalHost}`);
+  expect(presentedPortal.subjectaltname).not.toContain('DNS:*.games.local.test');
+
+  const presentedGame = await inspectServerCert(port, gameHost, gamePem);
+  expect(presentedGame.fingerprint256).toBe(expectedGame.fingerprint256);
+  expect(presentedGame.subjectaltname).toContain('DNS:*.games.local.test');
+  expect(presentedGame.subjectaltname).not.toContain(`DNS:${portalHost}`);
+
+  await expect(inspectServerCert(port, portalHost, gamePem)).rejects.toThrow();
+  await expect(inspectServerCert(port, gameHost, portalPem)).rejects.toThrow();
+});
 
 async function api<T>(page: Page, path: string, payload?: object) {
   const result = await page.evaluate(async ({ path, payload }) => {
