@@ -1,5 +1,5 @@
 import { CreateBucketCommand, HeadBucketCommand, PutObjectCommand, S3ServiceException } from '@aws-sdk/client-s3';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { ensureBucket } from '../src/ensure-bucket.js';
@@ -28,22 +28,45 @@ describe('game-edge seed-guard', () => {
     );
   });
 
-  test('spawning src/seed.ts in NODE_ENV=production exits non-zero without writing S3 objects', () => {
+  test('spawning src/seed.ts in NODE_ENV=production exits non-zero without writing S3 objects', async () => {
     const seedPath = resolve(import.meta.dirname, '../src/seed.ts');
     const tsxBin = resolve(import.meta.dirname, '../node_modules/.bin/tsx');
-    const result = spawnSync(tsxBin, [seedPath], {
-      env: {
-        ...process.env,
-        NODE_ENV: 'production',
-        GP_SEED_FIXTURES: '',
-        S3_ENDPOINT: 'http://127.0.0.1:1',
-      },
-      encoding: 'utf8',
+    const result = await new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+      killed: boolean;
+      stderr: string;
+    }>((resolvePromise) => {
+      execFile(
+        tsxBin,
+        [seedPath],
+        {
+          env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            GP_SEED_FIXTURES: '',
+            S3_ENDPOINT: 'http://127.0.0.1:1',
+          },
+          encoding: 'utf8',
+          timeout: 10_000,
+        },
+        (err, _stdout, stderr) => {
+          resolvePromise({
+            code: err ? (typeof err.code === 'number' ? err.code : null) : 0,
+            signal: err?.signal ?? null,
+            killed: err?.killed ?? false,
+            stderr,
+          });
+        },
+      );
     });
 
-    expect(result.status).not.toBe(0);
+    expect(result.killed).toBe(false);
+    expect(result.signal).toBeNull();
+    expect(result.code).toBe(1);
     expect(result.stderr).toContain('GP_SEED_FIXTURES=true');
-  });
+    expect(result.stderr).not.toContain('ECONNREFUSED');
+  }, 15_000);
 });
 
 describe('ensureBucket', () => {

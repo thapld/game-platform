@@ -1,10 +1,5 @@
-import { PutObjectCommand } from '@aws-sdk/client-s3';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { edgeConfig } from './config.js';
-import { ensureBucket } from './ensure-bucket.js';
-import { s3Client } from './s3.js';
 
 /**
  * Refuses demo fixture seeding in production unless GP_SEED_FIXTURES=true is explicitly set,
@@ -24,6 +19,20 @@ export function assertFixtureSeedAllowed(env: NodeJS.ProcessEnv = process.env): 
 const isMain = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
   assertFixtureSeedAllowed(process.env);
+
+  const [
+    { PutObjectCommand },
+    { readFile },
+    { edgeConfig },
+    { ensureBucket },
+    { s3Client },
+  ] = await Promise.all([
+    import('@aws-sdk/client-s3'),
+    import('node:fs/promises'),
+    import('./config.js'),
+    import('./ensure-bucket.js'),
+    import('./s3.js'),
+  ]);
 
   const config = edgeConfig();
   const client = s3Client(config);

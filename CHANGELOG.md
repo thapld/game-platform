@@ -5,6 +5,11 @@
 - Added `verifyDeployPreflight` and `verifyCaddyGuard` in `scripts/prod-smoke.mjs`, tightened negative bootstrap assertions and failed/unhealthy release diagnostic checks (`matched=0` and multi-service `matched=1`), and hardened SNI-less/unknown-host 404 and dynamic `gameDomain` assertions in `e2e/tests/production.spec.ts`.
 - Verified with `bash -n infra/deploy.sh infra/bootstrap-vps.sh`, `pnpm check` (33/33), `pnpm prod:smoke`, and `pnpm release:smoke`.
 
+## Unreleased — Seed-Guard Test Timeout Fix
+- Deferred heavy `@gp/db` / `@aws-sdk/client-s3` imports via dynamic `import()` after `assertFixtureSeedAllowed(process.env)` in `apps/api/src/catalog/seed.ts` and `apps/game-edge/src/seed.ts`.
+- Switched spawn tests in `apps/api/test/fixture-policy.test.ts` and `apps/game-edge/test/seed-guard.test.ts` to async `execFile` with a `10_000 ms` child timeout and `15_000 ms` per-test timeout (no global timeout change, no assertion loosened).
+- Verified with `pnpm check`, 10x sequential Vitest repeat, 6-way concurrent Vitest run, and `GP_SEED_FIXTURES=true` dynamic-import checks.
+
 ## Unreleased — Flaky No-JS Auth E2E Fix
 - Fixed navigation race in `e2e/tests/auth.spec.ts` (`login and register forms never leak credentials into the URL when submitted with JS disabled`) by awaiting `page.waitForURL((url) => url.pathname === action, { waitUntil: 'load' })` before `form.evaluate((el) => (el as HTMLFormElement).submit())`.
 - Eliminated intermittent `page.goto: Navigation to "http://localhost:3100/register" is interrupted by another navigation to "http://localhost:3100/api/auth/sign-in/email"` failures when `page.waitForLoadState('load')` short-circuited on the already-loaded form page.

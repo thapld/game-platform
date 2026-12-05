@@ -1,10 +1,18 @@
-import { connectDatabase, databaseUrl } from '@gp/db';
-import { categories, games } from '@gp/db/catalog';
-import { studios } from '@gp/db/studio';
-import { fixtureCategories, fixtureGames } from './fixtures.js';
 import { assertFixtureSeedAllowed } from './seed-guard.js';
 
 assertFixtureSeedAllowed(process.env);
+
+const [
+  { connectDatabase, databaseUrl },
+  { categories, games },
+  { studios },
+  { fixtureCategories, fixtureGames },
+] = await Promise.all([
+  import('@gp/db'),
+  import('@gp/db/catalog'),
+  import('@gp/db/studio'),
+  import('./fixtures.js'),
+]);
 
 const { db, close } = connectDatabase(databaseUrl());
 try {
