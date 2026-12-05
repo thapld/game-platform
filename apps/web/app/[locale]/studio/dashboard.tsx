@@ -8,39 +8,19 @@ import { BuildPreview } from './build-preview';
 import { AnalyticsPanel } from './analytics-panel';
 import { MetadataForm } from './metadata-form';
 import {
-  field, muted, panel, primary, secondary, StudioRequestError, studioRequest, studioUpload,
+  buildStatusColor, buildStatusText, field, muted, panel, pendingBuildStatuses, primary, secondary,
+  StudioRequestError, studioRequest, studioUpload,
   type Build, type Dashboard, type Game, type Locale, type Metadata, type Studio, type Translate,
 } from './model';
-
-const pending = new Set<Build['status']>(['uploaded', 'checking']);
-
-function statusText(status: Build['status'], t: Translate, live: boolean) {
-  switch (status) {
-    case 'pending_upload': return t('Awaiting upload', 'Chờ tải lên');
-    case 'uploaded': return t('Queued', 'Trong hàng đợi');
-    case 'checking': return t('Checking', 'Đang kiểm tra');
-    case 'ready_for_review': return t('Ready for preview', 'Sẵn sàng chơi thử');
-    case 'in_review': return t('In QA', 'Đang duyệt');
-    case 'changes_requested': return t('Changes requested', 'Cần chỉnh sửa');
-    case 'approved': return live ? t('Published', 'Đã phát hành') : t('Approved', 'Đã duyệt');
-    case 'rejected': return t('Rejected', 'Đã từ chối');
-  }
-}
 
 function BuildStatus({ build, game, t, onRetry, busy }: {
   build: Build; game: Game; t: Translate; onRetry: () => void; busy: boolean;
 }) {
-  const color = build.status === 'approved'
-    ? 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container'
-    : build.status === 'in_review'
-      ? 'bg-accent text-on-accent'
-      : build.status === 'rejected' || build.status === 'changes_requested'
-        ? 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container'
-        : 'bg-light-surface-container text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface';
+  const color = buildStatusColor(build.status);
   const failed = build.checks.filter(({ passed }) => !passed);
   return <div className="min-w-0">
-    <span className={`inline-block rounded-full px-3 py-1 text-label-sm ${color}`}>{statusText(build.status, t, game.liveBuildId === build.id)}</span>
-    {build.status === 'uploaded' && <button type="button" className="ml-2 text-label-sm underline" disabled={busy} onClick={onRetry}>{t('Retry queue', 'Gửi lại')}</button>}
+    <span className={`inline-block rounded-full px-3 py-1 text-label-sm ${color}`}>{buildStatusText(build.status, t, game.liveBuildId === build.id)}</span>
+    {build.status === 'uploaded' && <button type="button" className="ml-2 text-label-sm underline" disabled={busy} onClick={onRetry}>{t('Retry checks', 'Thử lại kiểm tra')}</button>}
     {(build.reviewNotes || failed.length > 0) && <details className="mt-1 break-words text-body-sm">
       <summary className="cursor-pointer">{t('Review details', 'Chi tiết đánh giá')}</summary>
       {build.reviewNotes && <p className="whitespace-pre-wrap">{build.reviewNotes}</p>}
@@ -109,7 +89,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
   }, [reload]);
   const [previewId, setPreviewId] = useState<string>();
   const waiting = data?.studios.some(({ status }) => status === 'pending')
-    || data?.builds.some(({ status }) => pending.has(status) || status === 'in_review');
+    || data?.builds.some(({ status }) => pendingBuildStatuses.has(status) || status === 'in_review');
   useEffect(() => {
     if (!waiting || busy) return;
     const timer = window.setInterval(() => void reload().catch(setError), 4000);
@@ -120,6 +100,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
   const myGames = data?.games.filter((game) => game.studioId === studio?.id) ?? [];
   const gameById = new Map(myGames.map((game) => [game.id, game]));
   const myBuilds = data?.builds.filter(({ gameId }) => gameById.has(gameId)) ?? [];
+  const previewBuild = previewId ? myBuilds.find((build) => build.id === previewId) : undefined;
   const approved = studio?.status === 'approved';
   const number = new Intl.NumberFormat(locale);
 
@@ -176,6 +157,14 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
       : t('Build queued for checks.', 'Đã đưa bản dựng vào hàng đợi kiểm tra.'));
   }
 
+  async function retryChecks(id: string) {
+    const { build } = await studioRequest<{ build: Build }>(`/builds/${id}/retry-checks`, 'POST');
+    await reload();
+    setNotice(build.status === 'uploaded'
+      ? t('Build queued for checks.', 'Đã đưa bản dựng vào hàng đợi kiểm tra.')
+      : t('Build status refreshed.', 'Đã cập nhật trạng thái bản dựng.'));
+  }
+
   function uploadBuild(gameId: string, version: string, file: File) {
     void action(async () => {
       if (!data) return;
@@ -216,7 +205,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
         <nav aria-label={t('Studio navigation', 'Điều hướng Studio')} className="hidden items-center gap-2 text-label-md md:flex">
           <a href="#overview" className="rounded-md bg-light-secondary-container px-3.5 py-1.5 text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">{t('Overview', 'Tổng quan')}</a>
           <a href="#games" className="rounded-md px-3.5 py-1.5 text-light-on-surface-variant hover:bg-light-surface-container-low dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-low">{t('My Games', 'Trò chơi')}</a>
-          <a href="#sdk" className="rounded-md px-3.5 py-1.5 text-light-on-surface-variant hover:bg-light-surface-container-low dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-low">{t('SDK & Docs', 'SDK & Tài liệu')}</a>
+          <Link href="/docs/sdk" className="rounded-md px-3.5 py-1.5 text-light-on-surface-variant hover:bg-light-surface-container-low dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-low">{t('SDK & Docs', 'SDK & Tài liệu')}</Link>
         </nav>
       </div>
       <div className="flex shrink-0 items-center gap-3">
@@ -318,7 +307,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
                   <span className="order-last break-words font-mono text-mono-sm md:order-none">{build.version}<span className="md:hidden"> · {number.format(game.playerCount)}</span></span>
                   <span className="hidden font-mono text-mono-sm md:block">{number.format(game.playerCount)}</span>
                   <div className="grid gap-2">
-                    <BuildStatus build={build} game={game} t={t} busy={busy} onRetry={() => void action(() => submitBuild(build.id))} />
+                    <BuildStatus build={build} game={game} t={t} busy={busy} onRetry={() => void action(() => retryChecks(build.id))} />
                     {build.status === 'ready_for_review' && <>
                       <button type="button" className={secondary} onClick={() => setPreviewId(build.id)}>{t('Play preview', 'Chơi thử')}</button>
                       <button type="button" className={primary} disabled={busy || !build.studioTestedAt} onClick={() => void action(() => submitBuild(build.id))}>
@@ -331,7 +320,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
             </ul>
           </>}
         </section>
-        {previewId && <BuildPreview key={previewId} buildId={previewId} t={t} locale={locale} close={() => setPreviewId(undefined)} onTested={reload} />}
+        {previewBuild && <BuildPreview key={previewBuild.id} buildId={previewBuild.id} gameId={previewBuild.gameId} t={t} locale={locale} close={() => setPreviewId(undefined)} onTested={reload} />}
         <section id="games" className={`${panel} grid scroll-mt-20 gap-3`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-headline text-title-md md:text-headline-md">{t('My Games', 'Trò chơi')}</h2>
@@ -339,8 +328,9 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
           </div>
           {!myGames.length && <p className={muted}>{t('Add your first HTML5 game to submit a build.', 'Thêm trò chơi HTML5 đầu tiên để gửi bản dựng.')}</p>}
           {myGames.map((game) => <div key={game.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3 dark:bg-dark-surface-container-low">
-            <strong className="min-w-0 break-words">{game.title[locale]}</strong>
+            <Link href={`/studio/games/${encodeURIComponent(game.id)}`} className="min-w-0 break-words font-semibold hover:underline">{game.title[locale]}</Link>
             <div className="flex flex-wrap gap-2">
+              <Link href={`/studio/games/${encodeURIComponent(game.id)}`} className={secondary}>{t('Manage', 'Chi tiết')}</Link>
               <label className={secondary}>
                 <span>{t('Upload cover', 'Tải ảnh bìa')}</span>
                 <input type="file" className="max-w-40 text-label-sm" accept="image/jpeg,image/png,image/webp" disabled={busy}
@@ -358,7 +348,7 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
                   }} />
               </label>
               <button type="button" className={secondary} disabled={busy} onClick={() => editGame(game.id)}>{t('Edit game', 'Sửa trò chơi')}</button>
-              <button type="button" className={secondary} disabled={busy} onClick={() => openUpload(game)}>{t('New build', 'Bản dựng mới')}</button>
+              <Link href={`/studio/games/${encodeURIComponent(game.id)}/builds/new`} className={secondary}>{t('New build', 'Bản dựng mới')}</Link>
             </div>
           </div>)}
         </section>
@@ -367,7 +357,10 @@ export function StudioDashboard({ locale }: { locale: Locale }) {
         {upload && <BuildForm key={upload.id} current={upload} games={myGames} t={t} busy={busy} progress={progress} maxBytes={data.maxBuildBytes}
           onSave={uploadBuild} onCancel={() => setUpload(undefined)} />}
         <section id="sdk" className={`${panel} grid scroll-mt-20 gap-2`}>
-          <h2 className="font-headline text-title-md md:text-headline-md">{t('SDK & Docs', 'SDK & Tài liệu')}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-headline text-title-md md:text-headline-md">{t('SDK & Docs', 'SDK & Tài liệu')}</h2>
+            <Link href="/docs/sdk" className={secondary}>{t('Read GPSDK v1 docs', 'Xem tài liệu GPSDK v1')}</Link>
+          </div>
           <p className={`text-body-sm ${muted}`}>{t(
             'Load the portal SDK in your root index.html and call GPSDK.init(), GPSDK.game.loadingStop(), and GPSDK.game.gameplayStart(). Use your referral query ?ref= for 100% studio referral revenue share.',
             'Nạp SDK cổng trò chơi trong index.html gốc và gọi GPSDK.init(), GPSDK.game.loadingStop(), GPSDK.game.gameplayStart(). Dùng tham số giới thiệu ?ref= để nhận 100% doanh thu lượt giới thiệu.',

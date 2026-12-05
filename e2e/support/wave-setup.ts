@@ -101,6 +101,8 @@ export default async function setupWave() {
     author: { email: author.email, password: author.password },
     profile: { email: profilePlayer.email, password: profilePlayer.password },
     releaseSlug, studioName,
+    visualGameId: visualGames[0].id,
+    visualUploadGameId: visualGames[1].id,
   });
 
   return async () => {

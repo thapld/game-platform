@@ -64,6 +64,13 @@
       "when": 1796372897627,
       "tag": "0008_studio_review_and_catalog_curation",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796379143163,
+      "tag": "0009_game_playback_settings",
+      "breakpoints": true
     }
   ]
 }

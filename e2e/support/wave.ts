@@ -13,7 +13,7 @@ export function waveFixtures() {
   if (!value) throw new Error('Wave A fixtures were not prepared');
   return JSON.parse(value) as {
     studio: Credentials; qa: Credentials; admin: Credentials; author: Credentials; profile: Credentials;
-    releaseSlug: string; studioName: string;
+    releaseSlug: string; studioName: string; visualGameId: string; visualUploadGameId: string;
   };
 }
 

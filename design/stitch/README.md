@@ -7,8 +7,18 @@ Nguồn: Stitch project `8484477096318547387` ("Gaming Portal Platform"), design
 | Thư mục | Màn hình |
 |---|---|
 | `home-desktop/`, `home-mobile/` | Trang chủ |
+| `browse-desktop/`, `browse-mobile/` | Thể loại & tìm kiếm |
 | `game-desktop/`, `game-mobile/` | Trang game (Neon Drift 2099) |
+| `ad-overlay-desktop/`, `ad-overlay-mobile/` | Quảng cáo trong game |
 | `profile-desktop/`, `profile-mobile/` | Hồ sơ & thành tích |
+| `login-desktop/`, `login-mobile/` | Đăng nhập |
+| `register-desktop/`, `register-mobile/` | Đăng ký |
+| `forgot-password-desktop/`, `forgot-password-mobile/` | Quên mật khẩu |
+| `studio-desktop/`, `studio-mobile/` | Cổng Studio |
+| `studio-upload-desktop/`, `studio-upload-mobile/` | Wizard tải lên game |
+| `studio-game-desktop/`, `studio-game-mobile/` | Chi tiết game Studio |
+| `admin-qa-desktop/`, `admin-qa-mobile/` | Admin QA |
+| `sdk-docs-desktop/`, `sdk-docs-mobile/` | Tài liệu SDK |
 
 - `DESIGN.md`: mô tả design system (màu, typography, spacing, motion, voice).
 - `tokens.json`: token dạng máy đọc được.

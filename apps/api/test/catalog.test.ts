@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { categories, games } from '@gp/db/catalog';
+import { catalogGameColumns, categories, games, type CatalogGame } from '@gp/db/catalog';
 import { buildApp } from '../src/app.js';
+
+type LeakedPlaybackKey = Extract<keyof CatalogGame, 'displayMode' | 'prerollEnabled' | 'rewardedEnabled'>;
+const assertCatalogGameOmitsPlaybackSettings: LeakedPlaybackKey extends never ? true : false = true;
+void assertCatalogGameOmitsPlaybackSettings;
+type MissingCatalogColumn = Exclude<keyof typeof catalogGameColumns, keyof CatalogGame>;
+const assertCatalogGameIncludesAllColumns: MissingCatalogColumn extends never ? true : false = true;
+void assertCatalogGameIncludesAllColumns;
 
 const app = buildApp();
 const prefix = `test-${crypto.randomUUID()}`;
@@ -44,4 +51,25 @@ test('the public detail endpoint excludes drafts and returns related games for a
 
 test('rejects malformed catalog filters', async () => {
   expect((await app.inject('/v1/games?limit=-1')).statusCode).toBe(400);
+});
+
+test('public catalog list and detail omit studio playback settings', async () => {
+  const listRes = await app.inject(`/v1/games?category=${encodeURIComponent(prefix)}`);
+  expect(listRes.statusCode).toBe(200);
+  const listed = listRes.json().games as Array<Record<string, unknown>>;
+  expect(listed).toHaveLength(1);
+  for (const item of listed) {
+    expect(item).not.toHaveProperty('displayMode');
+    expect(item).not.toHaveProperty('prerollEnabled');
+    expect(item).not.toHaveProperty('rewardedEnabled');
+  }
+
+  const detailRes = await app.inject(`/v1/games/${prefix}`);
+  expect(detailRes.statusCode).toBe(200);
+  const body = detailRes.json() as { game: Record<string, unknown>; related: Array<Record<string, unknown>> };
+  for (const item of [body.game, ...body.related]) {
+    expect(item).not.toHaveProperty('displayMode');
+    expect(item).not.toHaveProperty('prerollEnabled');
+    expect(item).not.toHaveProperty('rewardedEnabled');
+  }
 });

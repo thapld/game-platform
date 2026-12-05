@@ -1,3 +1,4 @@
+import { gameDisplayMode } from '@gp/db/catalog';
 import { STUDIO_AGREEMENT_VERSION } from '@gp/db/studio-agreement';
 import { z } from 'zod';
 
@@ -55,3 +56,13 @@ export const gameInput = gameMetadata.extend({ slug });
 export type GameMetadata = z.infer<typeof gameMetadata>;
 
 export const buildVersion = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$/);
+
+export const gameSettingsInput = z.strictObject({
+  displayMode: z.enum(gameDisplayMode.enumValues).optional(),
+  prerollEnabled: z.boolean().optional(),
+  rewardedEnabled: z.boolean().optional(),
+}).refine(
+  (value) => value.displayMode !== undefined || value.prerollEnabled !== undefined || value.rewardedEnabled !== undefined,
+  'Provide at least one playback setting to update',
+);
+export type GameSettingsInput = z.infer<typeof gameSettingsInput>;

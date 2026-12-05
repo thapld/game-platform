@@ -422,3 +422,52 @@ test('GET /api/player/profile returns user identity, XP/level, stats, achievemen
   expect(profile.recentPlays[0]).toMatchObject({ gameId: game1, slug: game1 });
   expect(profile.achievements.filter((a: { unlocked: boolean }) => a.unlocked)).toHaveLength(3);
 });
+
+test('POST /api/player/sessions/start returns live playback settings and rejects draft or archived games', async () => {
+  const defaultRes = await app.inject({
+    method: 'POST',
+    url: '/api/player/sessions/start',
+    headers: { origin },
+    payload: { gameId: game1 },
+  });
+  expect(defaultRes.statusCode).toBe(201);
+  expect(defaultRes.json().settings).toEqual({
+    displayMode: 'landscape',
+    prerollEnabled: true,
+    rewardedEnabled: true,
+  });
+
+  await db.update(games).set({
+    displayMode: 'portrait',
+    prerollEnabled: false,
+    rewardedEnabled: false,
+  }).where(eq(games.id, game1));
+
+  const updatedRes = await app.inject({
+    method: 'POST',
+    url: '/api/player/sessions/start',
+    headers: { origin },
+    payload: { gameId: game1 },
+  });
+  expect(updatedRes.statusCode).toBe(201);
+  expect(updatedRes.json().settings).toEqual({
+    displayMode: 'portrait',
+    prerollEnabled: false,
+    rewardedEnabled: false,
+  });
+
+  expect((await app.inject({
+    method: 'POST',
+    url: '/api/player/sessions/start',
+    headers: { origin },
+    payload: { gameId: draftGame },
+  })).statusCode).toBe(404);
+
+  await db.update(games).set({ status: 'archived' }).where(eq(games.id, game2));
+  expect((await app.inject({
+    method: 'POST',
+    url: '/api/player/sessions/start',
+    headers: { origin },
+    payload: { gameId: game2 },
+  })).statusCode).toBe(404);
+});

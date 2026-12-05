@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { connectDatabase } from '@gp/db';
+import { builds } from '@gp/db/studio';
+import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { portalOrigin } from '../game-edge-env.js';
+import { catalogEnv, portalOrigin } from '../game-edge-env.js';
 import { loginFixture, sampleArchive, waveFixtures } from '../support/wave.js';
 
 test('Studio uploads a game via UI, QA plays and publishes it, and the portal lists it', async ({ page, browser }) => {
@@ -121,5 +123,228 @@ test('Studio uploads a game via UI, QA plays and publishes it, and the portal li
     await rm(zipDir, { recursive: true, force: true });
     await qaContext.close();
     await adminContext.close();
+  }
+});
+
+test('Studio manages game settings, walks through the upload wizard, recovers on 409/503, and enforces membership', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const fixture = waveFixtures();
+  const studioContext = await browser.newContext({
+    baseURL: portalOrigin,
+    extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.110' },
+  });
+  const outsiderContext = await browser.newContext({
+    baseURL: portalOrigin,
+    extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.111' },
+  });
+  const zipDir = await mkdtemp(join(tmpdir(), 'gp-s3-wizard-'));
+
+  try {
+    const page = await studioContext.newPage();
+    const outsider = await outsiderContext.newPage();
+    await loginFixture(page.request, fixture.studio);
+    await loginFixture(outsider.request, fixture.profile);
+
+    const { studios } = await (await page.request.get('/api/studio')).json() as {
+      studios: Array<{ id: string; status: string }>;
+    };
+    const studioId = studios.find((s) => s.status === 'approved')?.id;
+    expect(studioId).toBeTruthy();
+
+    await page.goto('/studio');
+    await expect(page.getByText(/\?ref=/).first()).toBeVisible();
+    await page.getByRole('link', { name: 'SDK & Docs' }).click();
+    await expect(page).toHaveURL(/\/docs\/sdk$/);
+    await expect(page.getByRole('heading', { name: 'GPSDK v1 Integration Documentation' })).toBeVisible();
+
+    const slug = `s3-wiz-${crypto.randomUUID().slice(0, 8)}`;
+    const title = `S3 Wizard ${slug.slice(-4)}`;
+    const createRes = await page.request.post(`/api/studio/${studioId}/games`, {
+      headers: { origin: portalOrigin },
+      data: {
+        slug,
+        title: { en: title, vi: title },
+        description: { en: 'Wizard verification game.', vi: 'Game kiểm thử wizard.' },
+        categoryId: 'action',
+        coverUrl: '',
+        controls: [],
+        backendOrigins: [],
+        achievements: [],
+        leaderboards: [],
+      },
+    });
+    expect(createRes.ok(), await createRes.text()).toBe(true);
+    const { game } = await createRes.json() as { game: { id: string } };
+
+    // Non-member cannot view game details or upload wizard.
+    await outsider.goto(`/studio/games/${game.id}`);
+    await expect(outsider.locator('main [role="alert"]')).toContainText('Game not found or unavailable');
+    await expect(outsider.getByText(title)).toHaveCount(0);
+    await outsider.goto(`/studio/games/${game.id}/builds/new`);
+    await expect(outsider.locator('main [role="alert"]')).toContainText('Game not found or unavailable');
+
+    const { maxBuildBytes } = await (await page.request.get(`/api/studio/games/${game.id}`)).json() as { maxBuildBytes: number };
+    const zipPath = join(zipDir, 'build.zip');
+    const txtPath = join(zipDir, 'notes.txt');
+    const oversizeZipPath = join(zipDir, 'oversize.zip');
+    await writeFile(zipPath, await sampleArchive());
+    await writeFile(txtPath, 'not a zip');
+    await writeFile(oversizeZipPath, Buffer.from('PK\x03\x04'));
+    await truncate(oversizeZipPath, maxBuildBytes + 1024);
+
+    // Step 1 -> Step 2 -> back -> Step 3 -> submit build.
+    await page.goto(`/studio/games/${game.id}/builds/new`);
+    await expect(page.locator('main').getByText(title)).toBeVisible();
+    await page.getByTestId('wizard-version').fill('1.0.0');
+    await page.getByLabel('Display mode (game-wide setting)').selectOption('portrait');
+    await page.getByRole('button', { name: 'Save display mode' }).click();
+    await expect(page.getByRole('status')).toContainText('Display mode saved.');
+    await page.getByRole('button', { name: 'Continue to ZIP package' }).click();
+
+    await page.getByTestId('wizard-file').setInputFiles(txtPath);
+    await expect(page.locator('main [role="alert"]')).toContainText('Build must be a .zip archive.');
+    await page.getByTestId('wizard-file').setInputFiles(oversizeZipPath);
+    await expect(page.locator('main [role="alert"]')).toContainText('exceeds the');
+    await page.getByTestId('wizard-file').setInputFiles(zipPath);
+    await expect(page.getByText('build.zip')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByTestId('wizard-version')).toHaveValue('1.0.0');
+    await page.getByRole('button', { name: 'Continue to ZIP package' }).click();
+    await expect(page.getByText('build.zip')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Continue to review' }).click();
+    await expect(page.getByText('Portrait (9:16)')).toBeVisible();
+    await page.getByTestId('wizard-submit').click();
+    await expect(page).toHaveURL(new RegExp(`/studio/games/${game.id}$`));
+
+    // Detail page: preview respects portrait displayMode, records test, and submits for review.
+    await expect(page.getByRole('button', { name: 'Send for review' })).toBeDisabled({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Play preview' }).click();
+    await expect(page.locator('[data-display-mode="portrait"][data-frame-orientation="portrait"]')).toBeVisible();
+    const preview = page.frameLocator('iframe[title="Studio build preview"]');
+    await expect(preview.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+    await preview.getByRole('button', { name: 'Start game' }).click();
+    await expect(page.getByRole('button', { name: 'Send for review' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Send for review' }).click();
+    await expect(page.getByText('In QA')).toBeVisible();
+
+    // Separate ad toggles persist across reload.
+    await page.getByLabel('Pre-roll Video Ads').uncheck();
+    await page.getByRole('button', { name: 'Save pre-roll' }).click();
+    await expect(page.getByRole('status')).toContainText('Pre-roll setting saved.');
+    await page.getByLabel('Rewarded Video Ads').uncheck();
+    await page.getByRole('button', { name: 'Save rewarded' }).click();
+    await expect(page.getByRole('status')).toContainText('Rewarded setting saved.');
+
+    await page.reload();
+    await expect(page.getByLabel('Display mode')).toHaveValue('portrait');
+    await expect(page.getByLabel('Pre-roll Video Ads')).not.toBeChecked();
+    await expect(page.getByLabel('Rewarded Video Ads')).not.toBeChecked();
+
+    await page.getByRole('button', { name: 'Edit leaderboards' }).click();
+    await expect(page.getByTestId('game-metadata')).toBeVisible();
+
+    // 409 recovery in wizard reconciles existing v1.0.0 build, and editing version clears stale reconciliation.
+    await page.goto(`/studio/games/${game.id}/builds/new`);
+    await page.getByTestId('wizard-version').fill('1.0.0');
+    await page.getByRole('button', { name: 'Continue to ZIP package' }).click();
+    await page.getByTestId('wizard-file').setInputFiles(zipPath);
+    await page.getByRole('button', { name: 'Continue to review' }).click();
+    await page.getByTestId('wizard-submit').click();
+    await expect(page.getByRole('status')).toContainText('already recorded in history');
+    await expect(page.getByRole('link', { name: 'Open build in game details' })).toBeVisible();
+    await expect(page.getByTestId('wizard-submit')).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByTestId('wizard-version').fill('1.0.2');
+    await page.getByRole('button', { name: 'Continue to ZIP package' }).click();
+    await expect(page.getByText('build.zip')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue to review' }).click();
+    await expect(page.getByRole('link', { name: 'Open build in game details' })).toHaveCount(0);
+    await expect(page.getByTestId('wizard-submit')).toBeEnabled();
+    await page.getByTestId('wizard-submit').click();
+    await expect(page).toHaveURL(new RegExp(`/studio/games/${game.id}$`));
+
+    // Studio preview respects rewardedEnabled=false on both detail page and dashboard.
+    await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Play preview' }).click();
+    await expect(page.locator('[data-display-mode="portrait"][data-frame-orientation="portrait"]')).toBeVisible();
+    const detailRewardedPreview = page.frameLocator('iframe[title="Studio build preview"]');
+    await expect(detailRewardedPreview.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+    const detailRewardedOutcome = await detailRewardedPreview.locator('body').evaluate(() => new Promise<{ finished: boolean; error: string | null }>((resolve) => {
+      const sdk = (window as Window & {
+        GPSDK?: { ad: { requestAd(type: 'midgame' | 'rewarded', cb: { adFinished?: () => void; adError?: (code: string) => void }): void } };
+      }).GPSDK!;
+      sdk.ad.requestAd('rewarded', {
+        adFinished: () => resolve({ finished: true, error: null }),
+        adError: (code) => resolve({ finished: false, error: code }),
+      });
+    }));
+    expect(detailRewardedOutcome).toEqual({ finished: false, error: 'adsDisabled' });
+    await expect(page.getByText('Preview advertisement')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close preview' }).click();
+
+    await page.goto('/studio');
+    const dashboardBuildRow = page.locator('li', { hasText: title }).filter({ hasText: '1.0.2' });
+    await dashboardBuildRow.getByRole('button', { name: 'Play preview' }).click();
+    await expect(page.locator('[data-display-mode="portrait"][data-frame-orientation="portrait"]')).toBeVisible();
+    const dashPreview = page.frameLocator('iframe[title="Studio build preview"]');
+    await expect(dashPreview.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
+    const dashRewardedOutcome = await dashPreview.locator('body').evaluate(() => new Promise<{ finished: boolean; error: string | null }>((resolve) => {
+      const sdk = (window as Window & {
+        GPSDK?: { ad: { requestAd(type: 'midgame' | 'rewarded', cb: { adFinished?: () => void; adError?: (code: string) => void }): void } };
+      }).GPSDK!;
+      sdk.ad.requestAd('rewarded', {
+        adFinished: () => resolve({ finished: true, error: null }),
+        adError: (code) => resolve({ finished: false, error: code }),
+      });
+    }));
+    expect(dashRewardedOutcome).toEqual({ finished: false, error: 'adsDisabled' });
+    await expect(page.getByText('Preview advertisement')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close preview' }).click();
+
+    // 503 queue failure recovery: when build is stored in 'uploaded', wizard offers Retry checks.
+    await page.goto(`/studio/games/${game.id}/builds/new`);
+    await page.getByTestId('wizard-version').fill('1.0.1');
+    await page.getByRole('button', { name: 'Continue to ZIP package' }).click();
+    await page.getByTestId('wizard-file').setInputFiles(zipPath);
+    await page.getByRole('button', { name: 'Continue to review' }).click();
+    const { db, close } = connectDatabase(catalogEnv.DATABASE_URL);
+    try {
+      let intercepted = false;
+      await page.route(`**/api/studio/games/${game.id}/builds`, async (route) => {
+        if (!intercepted && route.request().method() === 'POST') {
+          intercepted = true;
+          await db.insert(builds).values({
+            id: crypto.randomUUID(),
+            gameId: game.id,
+            version: '1.0.1',
+            size: zipPath.length,
+            status: 'uploaded',
+          });
+          await route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ message: 'Build queue unavailable. Retry submission.' }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+      await page.getByTestId('wizard-submit').click();
+      await expect(page.getByRole('status')).toContainText('already recorded in history');
+      const retryBtn = page.getByRole('button', { name: 'Retry checks' });
+      await expect(retryBtn).toBeVisible();
+      await retryBtn.click();
+      await expect(page.getByRole('status')).toContainText('Build checks queued.');
+    } finally {
+      await close();
+    }
+  } finally {
+    await rm(zipDir, { recursive: true, force: true });
+    await studioContext.close();
+    await outsiderContext.close();
   }
 });

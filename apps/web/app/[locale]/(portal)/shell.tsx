@@ -38,7 +38,7 @@ export function PortalShell({ locale, brand, children }: { locale: Locale; brand
   const isPublic = home || browse || game || profile;
   const brandIcon = <span className="grid size-9 shrink-0 place-items-center rounded-md bg-light-primary text-white dark:bg-dark-primary dark:text-dark-on-primary max-lg:size-8"><Gamepad2 size={19} aria-hidden /></span>;
 
-  if (/^\/(login|register|forgot-password|reset-password|account|studio|admin)(?:\/|$)/.test(pathname)) return children;
+  if (/^\/(login|register|forgot-password|reset-password|account|studio|admin|docs)(?:\/|$)/.test(pathname)) return children;
 
   return (
     <div className="flex min-h-dvh">

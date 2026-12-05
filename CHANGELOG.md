@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Stitch Five New Screens
+- Added Stitch-aligned layouts for `/register`, `/forgot-password`, and public bilingual `/docs/sdk` documentation linked from Studio.
+- Added `/studio/games/<gameId>` management and the 3-step `/studio/games/<gameId>/builds/new` upload wizard with 409/503 recovery and `retry-checks`.
+- Added per-game `displayMode` (`landscape`/`portrait`/`adaptive`), `prerollEnabled`, and `rewardedEnabled` playback settings across DB migration `0009`, API, player, and Studio preview.
+
 ## Unreleased — v1.1 T7
 - Publish web and server images to GHCR after successful push CI on the current main commit.
 - Add VPS bootstrap and SHA-based deployment with health checks and application rollback.
