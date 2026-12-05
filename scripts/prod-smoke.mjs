@@ -543,11 +543,35 @@ try {
     if (await releaseState() !== initial) {
       throw new Error('Release smoke failed to retain the first release');
     }
-    if (!/\bcaddy\b/.test(failedResult.stderr) || !/\bapi\b/.test(failedResult.stderr)) {
-      throw new Error(`Expected failed release stderr to include ps -a service lines for caddy and api; got: ${failedResult.stderr}`);
+    const failedBanner = `Release ${failed} failed.`;
+    const failedBannerIndex = failedResult.stderr.indexOf(failedBanner);
+    if (failedBannerIndex === -1) {
+      throw new Error(`Expected failed release stderr to include banner ${JSON.stringify(failedBanner)}; got:\n${failedResult.stderr}`);
     }
-    if (failedResult.stderr.trim().length < 80) {
-      throw new Error(`Expected bounded container log output in failed release stderr; got: ${failedResult.stderr}`);
+    const afterFailedBanner = failedResult.stderr.slice(failedBannerIndex + failedBanner.length);
+    const rollbackMatch = afterFailedBanner.match(/\n(?:\[\+\]\s|\s*(?:[✔⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+)?Container\s+|Automatic rollback failed\b)/);
+    const failedDiagSegment = (rollbackMatch ? afterFailedBanner.slice(0, rollbackMatch.index) : afterFailedBanner).trim();
+    if (!failedDiagSegment) {
+      throw new Error(`Expected non-empty failed release diagnostics after ${JSON.stringify(failedBanner)}`);
+    }
+    const diagLines = failedDiagSegment.split(/\r?\n/);
+    const logLinePattern = /^(?:[a-z0-9-]+-)?(?:api|web|worker|game-edge|caddy)-\d+\s+\|/;
+    const psOutput = diagLines.filter((line) => !logLinePattern.test(line)).join('\n');
+    if (!/\bNAME\b.*\bSERVICE\b.*\bSTATUS\b/.test(psOutput) || !/\bcaddy\b/.test(psOutput) || !/\bapi\b/.test(psOutput)) {
+      throw new Error(`Expected failed release diagnostics to include ps -a output for caddy and api; got:\n${failedDiagSegment}`);
+    }
+    if (failedDiagSegment.includes('=== Logs for ')) {
+      throw new Error(`Expected matched=0 diagnostics without per-service "=== Logs for " headers; got:\n${failedDiagSegment}`);
+    }
+    const logLines = diagLines.filter((line) => logLinePattern.test(line));
+    if (logLines.length === 0) {
+      throw new Error(`Expected matched=0 container log lines ("<service>-1  | ...") in failed release diagnostics; got:\n${failedDiagSegment}`);
+    }
+    if (logLines.length > 100 || diagLines.length > 120 || failedDiagSegment.length > 64 * 1024) {
+      throw new Error(
+        `Expected bounded failed release diagnostics (<=100 log lines, <=120 total lines, <=64 KiB); ` +
+        `got logLines=${logLines.length} totalLines=${diagLines.length} bytes=${failedDiagSegment.length}`,
+      );
     }
     assertNoSecretLeak('failed release', failedResult.stderr);
     console.log('Release smoke verified first deployment, matched=0 diagnostics, and automatic rollback');
