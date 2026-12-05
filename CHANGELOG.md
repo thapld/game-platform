@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Production No-Fixtures & Guarded Purge
+- Refused `apps/api/src/catalog/seed.ts` and `apps/game-edge/src/seed.ts` in `NODE_ENV=production` unless `GP_SEED_FIXTURES=true` is set, and switched `infra/deploy.sh` to idempotent `bootstrap:categories` and `ensure:bucket`.
+- Added `apps/api/src/catalog/purge-fixtures.ts` (`--dry-run` default, explicit `--execute`, fail-closed FK/user/S3 guards, and `LOCK TABLE users, games IN ROW EXCLUSIVE MODE` deadlock prevention) with unit/concurrency tests.
+- Updated `scripts/prod-smoke.mjs`, `scripts/release-smoke.mjs`, and `e2e/tests/production.spec.ts` to verify zero demo fixtures on clean production boots.
+
 ## Unreleased — VPS Postgres Seccomp
 - Scoped `security_opt: [seccomp:unconfined]` exclusively to the `postgres` service in `infra/docker-compose.prod.yml` so PostgreSQL 16 starts on the CentOS 7 VPS kernel.
 - Added bounded failure diagnostics (`docker compose ps`, `postgres` and app logs) in `infra/deploy.sh` when readiness checks fail.

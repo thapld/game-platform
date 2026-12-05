@@ -216,7 +216,7 @@ Two sequential slices via `neon-slice` on worktree/branch `prod-no-fixtures` (di
 - **Merge & Cleanup (owner-gated, after PR ready)**: `Use neon-merge to merge into main, sync local, and clean up the worktree.`
 
 ### Owner-Gated Production Cleanup Runbook (Manual — NOT Part of Deploy)
-Run **only after** this PR is merged and deployed to production (`https://play.demover.site`) and **only with explicit owner approval**:
+Run **only after** this PR is merged and deployed to production (`https://play.demover.site`) and **only with explicit owner approval**. Do **not** run `purge-fixtures` between `00:00` and `00:10` UTC (the daily stats rollup can deadlock it; it fails closed with nothing deleted). If a `40P01` deadlock occurs, simply re-run the command.
 
 1. **Confirm active release SHA on VPS** (as `deploy` user, never touching `/opt/tami` or `/opt/saltline`):
    ```bash
