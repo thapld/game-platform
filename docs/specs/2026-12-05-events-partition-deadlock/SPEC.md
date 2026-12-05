@@ -94,7 +94,7 @@ $$;
 - **Production BullMQ worker**:
   - `apps/worker/src/stats/aggregate.ts:130-135` (`rollup` job scheduled `5 0 * * *` via `apps/worker/src/runner.ts:84` calls `ensureEventsPartition` for `targetDate` + `[today, today+7]`).
   - `apps/worker/src/stats/aggregate.ts:116-129` (`purge-accounts` job scheduled `15 * * * *` via `apps/worker/src/runner.ts:83` runs `SELECT ... FROM users FOR UPDATE` → `DELETE FROM events` → `DELETE FROM users` inside one transaction).
-  - `apps/worker/src/stats/trending.ts:8-48` (`refreshCatalogTrends`, dispatched by `catalog-trends` at `apps/worker/src/stats/aggregate.ts:115` / `apps/worker/src/runner.ts:82`, locks `games` in `SHARE ROW EXCLUSIVE MODE` inside a transaction before its `WITH plays AS (... FROM events ...) UPDATE games` CTE).
+  - `apps/worker/src/stats/trending.ts:8-48` (`refreshCatalogTrends`, dispatched by `catalog-trends` at `apps/worker/src/stats/aggregate.ts:115` / `apps/worker/src/runner.ts:82`, locks `games` in `ROW EXCLUSIVE MODE` inside a transaction before its `WITH plays AS (... FROM events ...) UPDATE games` CTE).
 - **Production manual purge**: `apps/api/src/catalog/purge-fixtures.ts:210-212` (already enforces `LOCK TABLE users, games IN ROW EXCLUSIVE MODE` per D29/D38).
 - **Tests running in parallel against one DB (`apps/api` Vitest & `apps/worker`)**:
   - `apps/api/test/events.test.ts:135` (`'2026-05-12'`)

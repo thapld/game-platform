@@ -14,9 +14,10 @@ export async function refreshCatalogTrends(
   const newSince = new Date(now.getTime() - 14 * day);
   const asOf = now.toISOString();
   await db.transaction(async (tx) => {
-    // Canonical D29/D39 lock order: acquire SHARE ROW EXCLUSIVE on games before reading events in the CTE
-    // (serializes with both ensure_events_partition and concurrent multi-row games writes/deletes).
-    await tx.execute(sql`LOCK TABLE ${games} IN SHARE ROW EXCLUSIVE MODE`);
+    // Canonical D29/D39 lock order: acquire ROW EXCLUSIVE on games before reading events in the CTE
+    // (conflicts with ensure_events_partition/dropEventsPartition SHARE ROW EXCLUSIVE while staying
+    // compatible with concurrent FOR NO KEY UPDATE and single-row games writes).
+    await tx.execute(sql`LOCK TABLE ${games} IN ROW EXCLUSIVE MODE`);
     await tx.execute(sql`
       with plays as (
         select ${events.gameId} as id,
