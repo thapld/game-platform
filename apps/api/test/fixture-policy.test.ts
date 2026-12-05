@@ -8,7 +8,7 @@ import { cloudData, leaderboardsDef, scores } from '@gp/db/leaderboard';
 import { achievementsDef, achievementsUser, favorites, likes, playSessions, ratings } from '@gp/db/player';
 import { builds, gameBackendDomains, studioAgreements, studioGameDefinitions, studioMembers, studios } from '@gp/db/studio';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, afterEach, describe, expect, test } from 'vitest';
@@ -80,22 +80,45 @@ describe('seed-guard', () => {
     );
   });
 
-  test('spawning src/catalog/seed.ts in NODE_ENV=production exits non-zero without touching DB', () => {
+  test('spawning src/catalog/seed.ts in NODE_ENV=production exits non-zero without touching DB', async () => {
     const seedPath = resolve(import.meta.dirname, '../src/catalog/seed.ts');
     const tsxBin = resolve(import.meta.dirname, '../node_modules/.bin/tsx');
-    const result = spawnSync(tsxBin, [seedPath], {
-      env: {
-        ...process.env,
-        NODE_ENV: 'production',
-        GP_SEED_FIXTURES: '',
-        DATABASE_URL: 'postgres://invalid:invalid@127.0.0.1:1/unreachable',
-      },
-      encoding: 'utf8',
+    const result = await new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+      killed: boolean;
+      stderr: string;
+    }>((resolvePromise) => {
+      execFile(
+        tsxBin,
+        [seedPath],
+        {
+          env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            GP_SEED_FIXTURES: '',
+            DATABASE_URL: 'postgres://invalid:invalid@127.0.0.1:1/unreachable',
+          },
+          encoding: 'utf8',
+          timeout: 10_000,
+        },
+        (err, _stdout, stderr) => {
+          resolvePromise({
+            code: err ? (typeof err.code === 'number' ? err.code : null) : 0,
+            signal: err?.signal ?? null,
+            killed: err?.killed ?? false,
+            stderr,
+          });
+        },
+      );
     });
 
-    expect(result.status).not.toBe(0);
+    expect(result.killed).toBe(false);
+    expect(result.signal).toBeNull();
+    expect(result.code).toBe(1);
     expect(result.stderr).toContain('GP_SEED_FIXTURES=true');
-  });
+    expect(result.stderr).not.toContain('ECONNREFUSED');
+  }, 15_000);
 });
 
 describe('bootstrapCategories and purgeFixtures', () => {
