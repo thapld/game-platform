@@ -478,7 +478,8 @@ test('purge-accounts does not deadlock (40P01) with concurrent ensureEventsParti
 
     releaseBlocker();
     await blockerTx;
-    await Promise.all([workerDone, ensurePromise]);
+    const [, createdPartition] = await Promise.all([workerDone, ensurePromise]);
+    assert.equal(createdPartition, `events_${futureDate.replaceAll('-', '')}`);
 
     const remainingUsers = await db.select({ id: users.id }).from(users).where(eq(users.id, expiredUserId));
     assert.equal(remainingUsers.length, 0);
@@ -494,6 +495,72 @@ test('purge-accounts does not deadlock (40P01) with concurrent ensureEventsParti
     await db.delete(categories).where(eq(categories.id, categoryId)).catch(() => {});
     await db.delete(studios).where(eq(studios.id, studioId)).catch(() => {});
     await db.delete(users).where(eq(users.id, expiredUserId)).catch(() => {});
+    await dropEventsPartition(db, futureDate).catch(() => {});
+    await close();
+  }
+});
+
+test('catalog-trends does not deadlock (40P01) with concurrent ensure_events_partition', async () => {
+  const token = randomUUID().slice(0, 12);
+  const prefix = `gp-trend-ddl-${token}`;
+  const dayOffset = parseInt(token.slice(0, 4), 16) % 3650;
+  const futureDate = new Date(Date.UTC(2096, 0, 1 + dayOffset)).toISOString().slice(0, 10);
+
+  const { db, close } = connectDatabase(dbUrl);
+  const runtime = createStatsWorker({ db, redisUrl, queuePrefix: prefix });
+  const queue = new Queue('daily-stats', { prefix, connection: { url: redisUrl, maxRetriesPerRequest: 1 } });
+
+  let lockedGames!: () => void;
+  const gamesLocked = new Promise<void>((resolve) => {
+    lockedGames = resolve;
+  });
+
+  try {
+    await runtime.worker.waitUntilReady();
+    await queue.waitUntilReady();
+    await dropEventsPartition(db, futureDate);
+
+    // Hold the canonical advisory lock + ShareRowExclusiveLock on users, games (matching
+    // ensure_events_partition's pre-DDL state) until catalog-trends blocks on games, then create.
+    const partitionTx = db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('gp.events_partition', 0))`);
+      await tx.execute(sql`LOCK TABLE ${users}, ${games} IN SHARE ROW EXCLUSIVE MODE`);
+      lockedGames();
+      let blockedOnGames = false;
+      for (let i = 0; i < 100; i += 1) {
+        const rows = (await db.execute(sql`
+          SELECT 1
+          FROM pg_locks
+          WHERE relation = 'games'::regclass
+            AND mode IN ('RowExclusiveLock', 'ShareRowExclusiveLock')
+            AND granted = false
+          LIMIT 1
+        `)) as Array<unknown>;
+        if (rows.length > 0) {
+          blockedOnGames = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.equal(blockedOnGames, true, 'catalog-trends did not block on games table lock');
+      const [row] = (await tx.execute(sql`SELECT ensure_events_partition(${futureDate}::date) AS "name"`)) as unknown as Array<{ name: string }>;
+      return row?.name;
+    });
+
+    await gamesLocked;
+
+    const workerDone = new Promise<void>((resolve, reject) => {
+      runtime.worker.once('completed', () => resolve());
+      runtime.worker.once('failed', (_job, error) => reject(error));
+    });
+    await queue.add('catalog-trends', {});
+
+    const [createdPartition] = await Promise.all([partitionTx, workerDone]);
+    assert.equal(createdPartition, `events_${futureDate.replaceAll('-', '')}`);
+  } finally {
+    await runtime.worker.close();
+    await queue.obliterate({ force: true }).catch(() => {});
+    await queue.close();
     await dropEventsPartition(db, futureDate).catch(() => {});
     await close();
   }

@@ -94,6 +94,7 @@ $$;
 - **Production BullMQ worker**:
   - `apps/worker/src/stats/aggregate.ts:130-135` (`rollup` job scheduled `5 0 * * *` via `apps/worker/src/runner.ts:84` calls `ensureEventsPartition` for `targetDate` + `[today, today+7]`).
   - `apps/worker/src/stats/aggregate.ts:116-129` (`purge-accounts` job scheduled `15 * * * *` via `apps/worker/src/runner.ts:83` runs `SELECT ... FROM users FOR UPDATE` → `DELETE FROM events` → `DELETE FROM users` inside one transaction).
+  - `apps/worker/src/stats/trending.ts:8-48` (`refreshCatalogTrends`, dispatched by `catalog-trends` at `apps/worker/src/stats/aggregate.ts:115` / `apps/worker/src/runner.ts:82`, locks `games` in `SHARE ROW EXCLUSIVE MODE` inside a transaction before its `WITH plays AS (... FROM events ...) UPDATE games` CTE).
 - **Production manual purge**: `apps/api/src/catalog/purge-fixtures.ts:210-212` (already enforces `LOCK TABLE users, games IN ROW EXCLUSIVE MODE` per D29/D38).
 - **Tests running in parallel against one DB (`apps/api` Vitest & `apps/worker`)**:
   - `apps/api/test/events.test.ts:135` (`'2026-05-12'`)
@@ -199,6 +200,7 @@ Top 3 riskiest files (1-based line numbers):
   - `apps/api/test/events-partition.test.ts`
   - `apps/api/test/fixture-policy.test.ts` (line 6 import + line 800 `dropEventsPartition(db, day)` only)
   - `apps/worker/src/stats/aggregate.ts`
+  - `apps/worker/src/stats/trending.ts`
   - `apps/worker/test/stats-revenue.test.ts`
   - `CHANGELOG.md` (≤3-line entry at `neon-ship`, if shipped in a PR)
 - **MUST NOT TOUCH**:

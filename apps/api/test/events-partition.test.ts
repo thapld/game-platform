@@ -34,25 +34,27 @@ test('creating an events partition while a user delete is in flight does not dea
   let lockedUsers!: () => void;
   const usersLocked = new Promise<void>((resolve) => { lockedUsers = resolve; });
 
-  // Same lock order as `DELETE FROM users` cascading into `events`: users first, then events.
-  const deleter = db.transaction(async (tx) => {
-    await tx.execute(sql`LOCK TABLE ${users} IN ROW EXCLUSIVE MODE`);
-    lockedUsers();
-    await waitForBlockedLockOn('users');
-    await tx.execute(sql`LOCK TABLE ${events} IN ROW EXCLUSIVE MODE`);
-  });
-  await usersLocked;
-  const creator = ensureEventsPartition(db, day);
+  try {
+    // Same lock order as `DELETE FROM users` cascading into `events`: users first, then events.
+    const deleter = db.transaction(async (tx) => {
+      await tx.execute(sql`LOCK TABLE ${users} IN ROW EXCLUSIVE MODE`);
+      lockedUsers();
+      await waitForBlockedLockOn('users');
+      await tx.execute(sql`LOCK TABLE ${events} IN ROW EXCLUSIVE MODE`);
+    });
+    await usersLocked;
+    const creator = ensureEventsPartition(db, day);
 
-  const [deleted, created] = await Promise.allSettled([deleter, creator]);
-  expect(deleted).toEqual({ status: 'fulfilled', value: undefined });
-  expect(created).toEqual({ status: 'fulfilled', value: partitionName });
-  const [row] = (await db.execute(
-    sql`SELECT to_regclass(${`public.${partitionName}`})::text AS "name"`,
-  )) as unknown as Array<{ name: string | null }>;
-  expect(row?.name).toBe(partitionName);
-
-  await dropEventsPartition(db, day);
+    const [deleted, created] = await Promise.allSettled([deleter, creator]);
+    expect(deleted).toEqual({ status: 'fulfilled', value: undefined });
+    expect(created).toEqual({ status: 'fulfilled', value: partitionName });
+    const [row] = (await db.execute(
+      sql`SELECT to_regclass(${`public.${partitionName}`})::text AS "name"`,
+    )) as unknown as Array<{ name: string | null }>;
+    expect(row?.name).toBe(partitionName);
+  } finally {
+    await dropEventsPartition(db, day);
+  }
 });
 
 test('ensuring an existing partition is a no-op that returns its name', async () => {
