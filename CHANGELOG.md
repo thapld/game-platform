@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — VPS Postgres Seccomp
+- Scoped `security_opt: [seccomp:unconfined]` exclusively to the `postgres` service in `infra/docker-compose.prod.yml` so PostgreSQL 16 starts on the CentOS 7 VPS kernel.
+- Added bounded failure diagnostics (`docker compose ps`, `postgres` and app logs) in `infra/deploy.sh` when readiness checks fail.
+- Verified with `scripts/prod-smoke.mjs` and `scripts/release-smoke.mjs` assertions for `postgres` `seccomp:unconfined` and deploy failure diagnostics.
+
 ## Unreleased — Per-Host Origin TLS
 - Split production origin TLS into separate portal (`portal.pem`/`portal-key.pem`) and wildcard game (`game.pem`/`game-key.pem`) certificates in `infra/Caddyfile` with SNI matching.
 - Updated `infra/bootstrap-vps.sh` and `infra/deploy.sh` to validate and require all 4 TLS files, rejecting mismatched keys or missing SANs.
