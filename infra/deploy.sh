@@ -134,10 +134,8 @@ fi
 start_release() {
   compose "$target" run --rm -T --no-deps migrate &&
     compose "$target" up -d --remove-orphans --wait --wait-timeout 180 --no-deps api web worker game-edge caddy &&
-    { [ -n "$current" ] || {
-      compose "$target" exec -T api ./node_modules/.bin/tsx src/catalog/seed.ts &&
-      compose "$target" exec -T game-edge ./node_modules/.bin/tsx src/seed.ts;
-    }; } &&
+    compose "$target" exec -T api ./node_modules/.bin/tsx src/catalog/bootstrap-categories.ts &&
+    compose "$target" exec -T game-edge ./node_modules/.bin/tsx src/ensure-bucket.ts &&
     check_health
 }
 

@@ -73,27 +73,26 @@ async function api<T>(page: Page, path: string, payload?: object) {
   return result.data;
 }
 
-test('production portal serves the game and receives a large build through Caddy', async ({ page, browser, request }) => {
-  test.setTimeout(90_000);
+test('production portal starts fixture-free, receives a large build through Caddy, publishes via QA, and plays on game-edge', async ({ page, browser, request }) => {
+  test.setTimeout(120_000);
   const origin = process.env.GP_SMOKE_ORIGIN!;
+  const port = new URL(origin).port;
+  const gameHost = process.env.GP_SMOKE_GAME_HOST!;
+  const gameOrigin = `https://${gameHost}${port ? `:${port}` : ''}`;
   const mailpit = process.env.GP_SMOKE_MAILPIT!;
   const email = `studio-${crypto.randomUUID()}@example.test`;
   const password = `smoke-${crypto.randomUUID()}`;
+
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Neon Drift 2099' })).toBeVisible();
-  const heroImage = page.locator('img[fetchpriority="high"]').first();
-  await expect.poll(() => heroImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.getByRole('heading', { name: 'All games' })).toBeVisible();
+  await expect(page.getByText('Neon Drift 2099')).toHaveCount(0);
   expect(await api(page, '/api/health')).toEqual({ status: 'ok' });
   expect((await api<{ keys: { kty: string }[] }>(page, '/.well-known/jwks.json')).keys[0].kty).toBe('RSA');
+  expect((await page.goto('/game/neon-drift-2099'))?.status()).toBe(404);
 
-  await page.goto('/game/neon-drift-2099');
-  await page.getByRole('button', { name: 'Start playing' }).click();
-  await expect(page.getByRole('dialog', { name: 'Advertisement' })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue to game' }).click();
-  const frame = page.frameLocator('iframe');
-  await expect(frame.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal');
-  const gameUrl = new URL((await page.locator('iframe').getAttribute('src'))!);
-  expect(gameUrl.hostname).toBe('g-sample.games.local.test');
+  const gameHealth = await page.goto(`${gameOrigin}/health`);
+  expect(gameHealth?.status()).toBe(200);
+  expect((await gameHealth?.text())?.trim()).toBe('ok');
 
   await page.goto('/register');
   await page.getByLabel('Display name').fill('Production smoke developer');
@@ -119,32 +118,60 @@ test('production portal serves the game and receives a large build through Caddy
   const { studio } = await api<{ studio: { id: string } }>(page, '/api/studio', {
     name: 'Smoke Studio', agreementVersion: STUDIO_AGREEMENT_VERSION,
   });
+
   const admin = await browser.newPage({ baseURL: origin, ignoreHTTPSErrors: true });
+  let buildId = '';
   try {
     await admin.goto('/login');
     await api(admin, '/api/auth/sign-in/email', {
       email: process.env.GP_SMOKE_ADMIN_EMAIL, password: process.env.GP_SMOKE_ADMIN_PASSWORD,
     });
     await api(admin, `/api/qa/studios/${studio.id}/review`, { decision: 'approve' });
+
+    const title = { en: 'Smoke build', vi: 'Bản dựng kiểm thử' };
+    const { game } = await api<{ game: { id: string } }>(page, `/api/studio/${studio.id}/games`, {
+      slug: 'production-smoke', title, description: title, categoryId: 'action', coverUrl: '',
+      tags: [], controls: [], backendOrigins: [], achievements: [], leaderboards: [],
+    });
+
+    const archive = await sampleArchive({ paddingBytes: 11 * 1024 * 1024, sdkUrl: `${origin}/sdk/v1.js` });
+    await page.goto('/studio');
+    await page.getByTestId('new-build').first().click();
+    await page.getByTestId('build-version').fill('1.0.0');
+    await page.getByTestId('build-file').setInputFiles({ name: 'build.zip', mimeType: 'application/zip', buffer: archive });
+    const uploaded = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/studio/games/${game.id}/builds` && response.request().method() === 'POST');
+    await page.getByTestId('submit-build').click();
+    const response = await uploaded;
+    expect(response.status()).toBe(201);
+    const body = await response.json() as { build: { id: string; size: number } };
+    expect(body.build.size).toBe(archive.byteLength);
+    buildId = body.build.id;
+    await expect(page.getByText('Ready for preview')).toBeVisible({ timeout: 25_000 });
+
+    await api(page, `/api/studio/builds/${buildId}/tested`, {});
+    await api(page, `/api/studio/builds/${buildId}/submit`, {});
+
+    const preview = await api<{ url: string }>(admin, `/api/qa/builds/${buildId}/preview`);
+    expect(new URL(preview.url).hostname).toBe(`g-qa-${buildId}.games.local.test`);
+    for (const event of ['init', 'loadingStop', 'gameplayStart'] as const) {
+      await api(admin, `/api/qa/builds/${buildId}/runtime`, { event });
+    }
+    await api(admin, `/api/qa/builds/${buildId}/review`, { decision: 'approve' });
   } finally {
     await admin.close();
   }
-  const title = { en: 'Smoke build', vi: 'Bản dựng kiểm thử' };
-  const { game } = await api<{ game: { id: string } }>(page, `/api/studio/${studio.id}/games`, {
-    slug: 'production-smoke', title, description: title, categoryId: 'action', coverUrl: '',
-    tags: [], controls: [], backendOrigins: [], achievements: [], leaderboards: [],
-  });
 
-  const archive = await sampleArchive({ paddingBytes: 11 * 1024 * 1024, sdkUrl: `${origin}/sdk/v1.js` });
-  await page.goto('/studio');
-  await page.getByTestId('new-build').first().click();
-  await page.getByTestId('build-version').fill('1.0.0');
-  await page.getByTestId('build-file').setInputFiles({ name: 'build.zip', mimeType: 'application/zip', buffer: archive });
-  const uploaded = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === `/api/studio/games/${game.id}/builds` && response.request().method() === 'POST');
-  await page.getByTestId('submit-build').click();
-  const response = await uploaded;
-  expect(response.status()).toBe(201);
-  expect(await response.json()).toMatchObject({ build: { size: archive.byteLength } });
-  await expect(page.getByText('Ready for preview')).toBeVisible({ timeout: 25_000 });
+  await page.goto('/browse');
+  await expect(page.getByRole('link', { name: 'Smoke build' }).first()).toBeVisible();
+
+  await page.goto('/game/production-smoke');
+  await page.getByRole('button', { name: 'Start playing' }).click();
+  await expect(page.getByRole('dialog', { name: 'Advertisement' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue to game' }).click();
+  const frame = page.frameLocator('iframe');
+  await expect(frame.getByRole('status', { name: 'SDK status' })).toHaveText('Connected to portal', { timeout: 15_000 });
+  const gameUrl = new URL((await page.locator('iframe').getAttribute('src'))!);
+  expect(gameUrl.origin).toBe(gameOrigin);
+  expect(gameUrl.pathname).toBe(`/${buildId}/`);
 });

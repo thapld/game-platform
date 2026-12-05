@@ -20,6 +20,7 @@ export const catalogEnv = {
   API_ORIGIN: 'http://127.0.0.1:4100',
   DATABASE_URL: process.env.CATALOG_E2E_DATABASE_URL ?? database.href,
   CATALOG_AD_PROVIDER: 'mock',
+  GP_SEED_FIXTURES: 'true',
   ENABLE_DEV_PLAYER: 'true',
   BUILD_QUEUE_PREFIX: 'gp-e2e-builds',
   REDIS_URL: process.env.BUILD_TEST_REDIS_URL ?? defaults.REDIS_URL ?? 'redis://127.0.0.1:56379',

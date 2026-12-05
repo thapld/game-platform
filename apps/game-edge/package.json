@@ -9,6 +9,7 @@
     "dev": "tsx --env-file-if-exists=../../.env src/main.ts",
     "start": "tsx --env-file-if-exists=../../.env src/main.ts",
     "seed": "tsx --env-file-if-exists=../../.env src/seed.ts",
+    "ensure:bucket": "tsx --env-file-if-exists=../../.env src/ensure-bucket.ts",
     "worker:build": "wrangler deploy --dry-run --outdir dist"
   },
   "dependencies": {
