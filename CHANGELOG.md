@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Per-Host Origin TLS
+- Split production origin TLS into separate portal (`portal.pem`/`portal-key.pem`) and wildcard game (`game.pem`/`game-key.pem`) certificates in `infra/Caddyfile` with SNI matching.
+- Updated `infra/bootstrap-vps.sh` and `infra/deploy.sh` to validate and require all 4 TLS files, rejecting mismatched keys or missing SANs.
+- Added an SNI-pinning TLS verification test in `e2e/tests/production.spec.ts` and negative bootstrap validation cases in `scripts/prod-smoke.mjs`.
+
 ## Unreleased — Stitch Five New Screens
 - Added Stitch-aligned layouts for `/register`, `/forgot-password`, and public bilingual `/docs/sdk` documentation linked from Studio.
 - Added `/studio/games/<gameId>` management and the 3-step `/studio/games/<gameId>/builds/new` upload wizard with 409/503 recovery and `retry-checks`.

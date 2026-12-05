@@ -8,10 +8,19 @@ import process from 'node:process';
 const releaseRun = process.argv[2] === '--release';
 const performanceRun = process.argv[2] === '--perf';
 const directory = await mkdtemp(join(tmpdir(), 'gp-prod-smoke-'));
+const tlsDir = join(directory, 'certs');
+const portalCert = join(tlsDir, 'portal.pem');
+const portalKey = join(tlsDir, 'portal-key.pem');
+const gameCert = join(tlsDir, 'game.pem');
+const gameKey = join(tlsDir, 'game-key.pem');
+const caBundle = join(directory, 'smoke-ca-bundle.pem');
 const port = Number(process.env.GP_SMOKE_PORT ?? 2443);
 const project = 'gp-smoke-' + randomBytes(4).toString('hex');
-const origin = `https://play.local.test:${port}`;
-const gamePattern = `https://g-{gameId}.games.local.test:${port}`;
+const portalHost = 'play.local.test';
+const gameDomain = 'games.local.test';
+const gameHost = `g-sample.${gameDomain}`;
+const origin = `https://${portalHost}:${port}`;
+const gamePattern = `https://g-{gameId}.${gameDomain}:${port}`;
 const web = 'gp-t6-web:smoke';
 const server = 'gp-t6-server:smoke';
 const envFile = join(directory, releaseRun ? '.env.production' : 'stack.env');
@@ -28,6 +37,71 @@ function run(executable, args, { capture = false, env = process.env, tolerate = 
   }
   return capture ? result.stdout?.trim() : result.status;
 }
+
+function generateSelfSignedCert(commonName, san, keyOut, certOut) {
+  run('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+    '-nodes', '-days', '1', '-subj', `/CN=${commonName}`, '-addext', `subjectAltName=${san}`,
+    '-keyout', keyOut, '-out', certOut], { capture: true });
+}
+
+async function generateExpiredCert(workDir, commonName, san, keyOut, certOut) {
+  const indexFile = join(workDir, 'index.txt');
+  const serialFile = join(workDir, 'serial');
+  const configFile = join(workDir, 'ca.cnf');
+  const csrFile = join(workDir, 'expired.csr');
+  await writeFile(indexFile, '');
+  await writeFile(serialFile, '01\n');
+  await writeFile(configFile, `[ca]
+default_ca = ca_default
+[ca_default]
+dir = ${workDir}
+database = ${indexFile}
+serial = ${serialFile}
+new_certs_dir = ${workDir}
+default_md = sha256
+policy = policy_any
+x509_extensions = v3_ext
+[policy_any]
+commonName = supplied
+[v3_ext]
+subjectAltName = ${san}
+`);
+  run('openssl', ['req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+    '-nodes', '-subj', `/CN=${commonName}`, '-keyout', keyOut, '-out', csrFile], { capture: true });
+  run('openssl', ['ca', '-config', configFile, '-selfsign', '-batch', '-notext',
+    '-keyfile', keyOut, '-in', csrFile, '-out', certOut,
+    '-startdate', '20200101000000Z', '-enddate', '20200102000000Z'], { capture: true });
+}
+
+async function verifyBootstrapValidation(envPath) {
+  const checkDir = join(directory, 'bootstrap-check');
+  await mkdir(checkDir, { recursive: true, mode: 0o700 });
+  const sshKeyBase = join(checkDir, 'deploy_ed25519');
+  run('ssh-keygen', ['-t', 'ed25519', '-N', '', '-q', '-f', sshKeyBase]);
+  const sshPub = `${sshKeyBase}.pub`;
+
+  run('bash', ['infra/bootstrap-vps.sh', '--validate-only', envPath, portalCert, portalKey, gameCert, gameKey, sshPub]);
+
+  const expectRejected = (label, args) => {
+    const status = run('bash', ['infra/bootstrap-vps.sh', '--validate-only', ...args], { tolerate: true });
+    if (status === 0) throw new Error(`bootstrap-vps.sh unexpectedly accepted ${label}`);
+  };
+  expectRejected('swapped portal/game certs', [envPath, gameCert, gameKey, portalCert, portalKey, sshPub]);
+  expectRejected('mismatched portal key', [envPath, portalCert, gameKey, gameCert, gameKey, sshPub]);
+  expectRejected('mismatched game key', [envPath, portalCert, portalKey, gameCert, portalKey, sshPub]);
+
+  const nonWildcardCert = join(checkDir, 'single-game.pem');
+  const nonWildcardKey = join(checkDir, 'single-game-key.pem');
+  generateSelfSignedCert(gameHost, `DNS:${gameHost}`, nonWildcardKey, nonWildcardCert);
+  expectRejected('non-wildcard game cert', [envPath, portalCert, portalKey, nonWildcardCert, nonWildcardKey, sshPub]);
+
+  const expiredCert = join(checkDir, 'expired-portal.pem');
+  const expiredKey = join(checkDir, 'expired-portal-key.pem');
+  await generateExpiredCert(checkDir, portalHost, `DNS:${portalHost}`, expiredKey, expiredCert);
+  expectRejected('expired portal cert', [envPath, expiredCert, expiredKey, gameCert, gameKey, sshPub]);
+  console.log('Verified bootstrap-vps.sh per-host TLS validation (positive and negative cases)');
+}
+
 const compose = (args, options) => run('docker', [...command, ...args], options);
 const randomSecret = () => randomBytes(24).toString('hex');
 const adminEmail = 'qa-smoke@example.test';
@@ -38,15 +112,16 @@ let configured = false;
 try {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Set GP_SMOKE_PORT to a loopback port between 1024 and 65535');
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { format: 'pem', type: 'pkcs8' }, publicKeyEncoding: { format: 'pem', type: 'spki' } });
-  run('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-    '-subj', '/CN=play.local.test', '-addext', 'subjectAltName=DNS:play.local.test,DNS:*.games.local.test',
-    '-keyout', join(directory, 'origin-key.pem'), '-out', join(directory, 'origin.pem')], { capture: true });
+  await mkdir(tlsDir, { recursive: true, mode: 0o700 });
+  generateSelfSignedCert(portalHost, `DNS:${portalHost}`, portalKey, portalCert);
+  generateSelfSignedCert(`*.${gameDomain}`, `DNS:*.${gameDomain}`, gameKey, gameCert);
+  await writeFile(caBundle, `${await readFile(portalCert, 'utf8')}\n${await readFile(gameCert, 'utf8')}`, { mode: 0o600 });
 
   const subnet = `172.29.${randomBytes(1)[0]}`;
   const values = {
-    GP_ENV_FILE: envFile, GP_TLS_DIR: directory, GP_WEB_IMAGE: web, GP_SERVER_IMAGE: server,
+    GP_ENV_FILE: envFile, GP_TLS_DIR: tlsDir, GP_WEB_IMAGE: web, GP_SERVER_IMAGE: server,
     GP_SUBNET: subnet + '.0/24', GP_DYNAMIC_SUBNET: subnet + '.128/25', CADDY_ADDRESS: subnet + '.2', CADDY_PORT: port, CADDY_BIND: '127.0.0.1',
-    PORTAL_HOST: 'play.local.test', GAME_DOMAIN: 'games.local.test', CADDY_ALLOWED_IPS: 'private_ranges',
+    PORTAL_HOST: portalHost, GAME_DOMAIN: gameDomain, CADDY_ALLOWED_IPS: 'private_ranges',
     CADDY_TRUSTED_PROXIES: '127.0.0.1/32',
     PORTAL_ORIGIN: origin, GAME_ORIGIN_PATTERN: gamePattern, CATALOG_AD_PROVIDER: 'mock',
     GAME_JWT_PRIVATE_KEY: privateKey.trim().replaceAll('\n', '\\n'), BETTER_AUTH_SECRET: randomSecret(),
@@ -57,6 +132,7 @@ try {
     SMTP_HOST: 'mailpit', SMTP_PORT: 1025, ALERT_EMAIL: 'alert@example.test',
   };
   await writeFile(envFile, Object.entries(values).map(([key, value]) => `${key}='${value}'`).join('\n') + '\n', { mode: 0o600 });
+  await verifyBootstrapValidation(envFile);
   await writeFile(override, `services:
   mailpit:
     image: axllent/mailpit:v1.27
@@ -65,11 +141,11 @@ try {
   caddy:
     networks:
       backend:
-        aliases: [play.local.test, g-sample.games.local.test]
+        aliases: [${portalHost}, ${gameHost}]
   worker:
     environment:
-      NODE_EXTRA_CA_CERTS: /run/gp-tls/origin.pem
-    volumes: ["${directory}/origin.pem:/run/gp-tls/origin.pem:ro"]
+      NODE_EXTRA_CA_CERTS: /run/gp-tls/ca-bundle.pem
+    volumes: ["${caBundle}:/run/gp-tls/ca-bundle.pem:ro"]
 `);
   configured = true;
   run('docker', ['build', '-f', 'apps/web/Dockerfile', '-t', web,
@@ -80,14 +156,15 @@ try {
     const failed = '2'.repeat(40);
     const replacement = '3'.repeat(40);
     const deployEnv = { ...process.env, GP_DEPLOY_MODE: 'local', GP_DEPLOY_ROOT: directory, GP_DEPLOY_PROJECT: project,
-      GP_DEPLOY_ORIGIN: origin, GP_DEPLOY_CERT: join(directory, 'origin.pem'), GP_DEPLOY_OVERRIDE: override };
+      GP_DEPLOY_ORIGIN: origin, GP_DEPLOY_CERT: portalCert, GP_DEPLOY_OVERRIDE: override };
     const proxy = await readFile('infra/Caddyfile', 'utf8');
+    const failedProxy = proxy.replace('respond @blocked 403', 'respond @blocked 403\n\trespond /api/health 503');
+    if (failedProxy === proxy) throw new Error('Release smoke could not inject failing health route into Caddyfile');
     for (const sha of [initial, failed, replacement]) {
       const release = join(directory, 'releases', sha);
       await mkdir(release, { recursive: true });
       await copyFile('infra/docker-compose.prod.yml', join(release, 'docker-compose.prod.yml'));
-      await writeFile(join(release, 'Caddyfile'), sha === failed ? proxy.replace(
-        'respond @blocked 403', 'respond @blocked 403\n\t\trespond /api/health 503') : proxy);
+      await writeFile(join(release, 'Caddyfile'), sha === failed ? failedProxy : proxy);
       run('docker', ['tag', web, `gp-release-web:sha-${sha}`]);
       run('docker', ['tag', server, `gp-release-server:sha-${sha}`]);
     }
@@ -132,6 +209,7 @@ try {
   run('pnpm', ['--filter', '@gp/e2e', 'exec', 'playwright', 'test', '--config=playwright.prod.config.ts',
     ...(performanceRun ? process.argv.slice(3) : [])], {
     env: { ...process.env, GP_SMOKE_PERF: performanceRun ? '1' : '0', GP_SMOKE_ORIGIN: origin, GP_SMOKE_MAILPIT: `http://${mailpit}`,
+      GP_SMOKE_PORTAL_CERT: portalCert, GP_SMOKE_GAME_CERT: gameCert, GP_SMOKE_GAME_HOST: gameHost,
       GP_SMOKE_ADMIN_EMAIL: adminEmail, GP_SMOKE_ADMIN_PASSWORD: adminPassword },
   });
 } catch (error) {

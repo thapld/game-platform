@@ -7,35 +7,46 @@
 	}
 }
 
-https://:2443 {
-	encode gzip
-	tls /run/gp-tls/origin.pem /run/gp-tls/origin-key.pem
-
+(gp_guard) {
 	@health {
 		remote_ip 127.0.0.1 ::1
 		path /__caddy_health
 	}
 	@blocked not remote_ip {$CADDY_ALLOWED_IPS}
-	@portal host {$PORTAL_HOST}
-	@game host *.{$GAME_DOMAIN}
+	respond @health 200
+	respond @blocked 403
+}
 
+https://{$PORTAL_HOST}:2443 {
+	encode gzip
+	tls /run/gp-tls/portal.pem /run/gp-tls/portal-key.pem
 	route {
-		respond @health 200
-		respond @blocked 403
-		handle @portal {
-			@fastify path /api /api/* /.well-known/jwks.json
-			handle @fastify {
-				reverse_proxy api:4000 {
-					header_up X-Forwarded-For {client_ip}
-				}
-			}
-			handle {
-				reverse_proxy web:3000
+		import gp_guard
+		@fastify path /api /api/* /.well-known/jwks.json
+		handle @fastify {
+			reverse_proxy api:4000 {
+				header_up X-Forwarded-For {client_ip}
 			}
 		}
-		handle @game {
-			reverse_proxy game-edge:8787
+		handle {
+			reverse_proxy web:3000
 		}
+	}
+}
+
+https://*.{$GAME_DOMAIN}:2443 {
+	encode gzip
+	tls /run/gp-tls/game.pem /run/gp-tls/game-key.pem
+	route {
+		import gp_guard
+		reverse_proxy game-edge:8787
+	}
+}
+
+https://:2443 {
+	tls /run/gp-tls/portal.pem /run/gp-tls/portal-key.pem
+	route {
+		import gp_guard
 		respond 404
 	}
 }
