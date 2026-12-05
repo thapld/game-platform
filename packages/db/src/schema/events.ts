@@ -192,33 +192,71 @@ export function parseRevenueCsv(csv: string): RevenueCsvRow[] {
 }
 
 type SqlExecutor = { execute: (query: SQL) => Promise<unknown> };
+type SqlTransactionalExecutor = SqlExecutor & {
+  transaction: <T>(run: (tx: SqlExecutor) => Promise<T>) => Promise<T>;
+};
+
+const PARTITION_NAME_RE = /^events_\d{8}$/;
+
+function resolvePartitionTarget(dateInput: Date | string): { targetDate: string; partitionName: string } {
+  const targetDate = toUtcDateString(dateInput);
+  const partitionName = `events_${targetDate.replaceAll('-', '')}`;
+  if (!PARTITION_NAME_RE.test(partitionName)) {
+    throw new Error(`Invalid events partition name: ${partitionName}`);
+  }
+  return { targetDate, partitionName };
+}
 
 /**
  * Ensures a daily child partition exists for `events` on the given UTC date (YYYY-MM-DD).
  *
- * `CREATE TABLE ... PARTITION OF events` locks `events` and then the tables its foreign keys
- * reference (`users`, `games`). Deleting a user or game locks those tables first and then
- * cascades into `events`, so creating a partition while a delete runs can deadlock (40P01).
- * When the partition is missing, the referenced tables are therefore locked first, in the
- * same order a delete takes them, inside one transaction with the partition creation.
+ * Serialization (`pg_advisory_xact_lock`) and the canonical D29/D39 lock hierarchy
+ * (`users -> games -> events -> events_default`) are enforced inside PostgreSQL by
+ * `public.ensure_events_partition(date)` (migration `0010`).
+ *
+ * Precondition: call standalone (outside any outer transaction already holding locks on
+ * `users`, `games`, `events`, or `events_default`).
  */
 export async function ensureEventsPartition(
-  db: SqlExecutor & { transaction: <T>(run: (tx: SqlExecutor) => Promise<T>) => Promise<T> },
+  db: SqlExecutor,
   dateInput: Date | string,
 ): Promise<string> {
-  const targetDate = toUtcDateString(dateInput);
-  const partitionName = `events_${targetDate.replaceAll('-', '')}`;
-  const exists = async (executor: SqlExecutor) => {
-    const rows = (await executor.execute(
-      sql`SELECT to_regclass(${`public.${partitionName}`}) IS NOT NULL AS "present"`,
-    )) as Array<{ present: boolean }>;
-    return rows[0]?.present === true;
-  };
-  if (await exists(db)) return partitionName;
+  const { targetDate, partitionName } = resolvePartitionTarget(dateInput);
+  await db.execute(sql`SELECT ensure_events_partition(${targetDate}::date)`);
+  return partitionName;
+}
+
+/**
+ * Drops a daily child partition (`public.events_YYYYMMDD`) using the exact same advisory lock
+ * and canonical D29/D39 lock hierarchy (`users -> games -> events -> events_default`) as
+ * `ensure_events_partition(date)` so concurrent partition creation and teardown cannot deadlock.
+ *
+ * Precondition: call standalone (outside any outer transaction already holding locks on
+ * `users`, `games`, `events`, or `events_default`).
+ */
+export async function dropEventsPartition(
+  db: SqlTransactionalExecutor,
+  dateInput: Date | string,
+): Promise<string> {
+  const { partitionName } = resolvePartitionTarget(dateInput);
+  const fastCheck = (await db.execute(
+    sql`SELECT to_regclass(${`public.${partitionName}`}) IS NOT NULL AS "present"`,
+  )) as Array<{ present: boolean }>;
+  if (fastCheck[0]?.present !== true) return partitionName;
+
   await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('gp.events_partition', 0))`);
+    const existing = (await tx.execute(sql`
+      SELECT 1
+      FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname = ${partitionName}
+    `)) as Array<unknown>;
+    if (existing.length === 0) return;
+
     await tx.execute(sql`LOCK TABLE ${users}, ${games} IN SHARE ROW EXCLUSIVE MODE`);
-    if (await exists(tx)) return;
-    await tx.execute(sql`SELECT ensure_events_partition(${targetDate}::date)`);
+    await tx.execute(sql`LOCK TABLE ${events}, "public"."events_default" IN ACCESS EXCLUSIVE MODE`);
+    await tx.execute(sql.raw(`DROP TABLE IF EXISTS "public"."${partitionName}"`));
   });
   return partitionName;
 }

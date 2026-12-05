@@ -100,6 +100,24 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
   const queue = options.enqueueRevenue ? null : revenueQueue();
   const limiter = createEventRateLimiter();
   const ensuredDates = new Set<string>();
+  const inFlightDates = new Map<string, Promise<string>>();
+
+  async function ensureDatePartition(eventDate: string): Promise<void> {
+    if (ensuredDates.has(eventDate)) return;
+    let pending = inFlightDates.get(eventDate);
+    if (!pending) {
+      pending = ensureEventsPartition(app.db, eventDate)
+        .then((partitionName) => {
+          ensuredDates.add(eventDate);
+          return partitionName;
+        })
+        .finally(() => {
+          inFlightDates.delete(eventDate);
+        });
+      inFlightDates.set(eventDate, pending);
+    }
+    await pending;
+  }
   const refSecret = process.env.BETTER_AUTH_SECRET || process.env.EVENT_REF_SECRET || randomBytes(32).toString('base64url');
   const ratePrefix = options.rateLimitPrefix ?? 'gp:evrl';
   const adLimit = options.maxAdImpressionsPerMinute ?? AD_IMPRESSION_LIMIT_PER_MIN;
@@ -226,10 +244,7 @@ export async function eventsRoutes(app: FastifyInstance, options: EventsRoutesOp
     const verifiedRef = verifyReferralToken(readCookie(request.headers.cookie, REF_COOKIE_NAME), refSecret);
     const now = new Date();
     const eventDate = toUtcDateString(now);
-    if (!ensuredDates.has(eventDate)) {
-      await ensureEventsPartition(app.db, eventDate);
-      ensuredDates.add(eventDate);
-    }
+    await ensureDatePartition(eventDate);
 
     const rowsToInsert = items.map((item) => {
       const game = gameById.get(item.gameId)!;

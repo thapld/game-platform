@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { connectDatabase, databaseUrl } from '@gp/db';
 import { users } from '@gp/db/auth';
-import { categories, games } from '@gp/db/catalog';
+import { categories, gameReports, games } from '@gp/db/catalog';
 import {
-  dailyGameStats, events, revenueAllocations, revenueImports,
+  dailyGameStats, dropEventsPartition, ensureEventsPartition, events, revenueAllocations, revenueImports,
 } from '@gp/db/events';
 import { studios } from '@gp/db/studio';
 import { Queue } from 'bullmq';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { allocateRevenue, createRevenueWorker } from '../src/revenue/allocate.js';
 import { aggregateDailyStats, createStatsWorker } from '../src/stats/aggregate.js';
 
@@ -349,6 +349,309 @@ test('catalog trends weight recent plays and assign hot and new badges', async (
       tx.rollback();
     }), TransactionRollbackError);
   } finally {
+    await close();
+  }
+});
+
+test('purge-accounts does not deadlock (40P01) with concurrent ensureEventsPartition', async () => {
+  const token = randomUUID().slice(0, 12);
+  const prefix = `gp-purge-ddl-${token}`;
+  const expiredUserId = `p-user-${token}`;
+  const studioId = `p-studio-${token}`;
+  const categoryId = `p-cat-${token}`;
+  const gameId = `p-game-${token}`;
+  const reportId = `p-report-${token}`;
+  const eventId = randomUUID();
+  const eventDate = '2026-06-10';
+  const dayOffset = parseInt(token.slice(0, 4), 16) % 3650;
+  const futureDate = new Date(Date.UTC(2095, 0, 1 + dayOffset)).toISOString().slice(0, 10);
+
+  const { db, close } = connectDatabase(dbUrl);
+  const runtime = createStatsWorker({ db, redisUrl, queuePrefix: prefix });
+  const queue = new Queue('daily-stats', { prefix, connection: { url: redisUrl, maxRetriesPerRequest: 1 } });
+
+  let releaseBlocker!: () => void;
+  const blockerReleased = new Promise<void>((resolve) => {
+    releaseBlocker = resolve;
+  });
+  let blockerReady!: () => void;
+  const blockerLocked = new Promise<void>((resolve) => {
+    blockerReady = resolve;
+  });
+  let blockerTx: Promise<void> | undefined;
+
+  try {
+    await runtime.worker.waitUntilReady();
+    await queue.waitUntilReady();
+    await dropEventsPartition(db, futureDate);
+    await ensureEventsPartition(db, eventDate);
+
+    await db.insert(users).values({
+      id: expiredUserId,
+      name: 'Expired',
+      username: expiredUserId,
+      email: `${expiredUserId}@example.test`,
+      deletedAt: new Date(Date.now() - 31 * 86_400_000),
+    });
+    await db.insert(studios).values({ id: studioId, name: 'Purge Studio', refCode: `ref-${token}`, status: 'approved' });
+    await db.insert(categories).values({ id: categoryId, name: { en: 'Puzzle', vi: 'Puzzle' } });
+    await db.insert(games).values({
+      id: gameId,
+      slug: gameId,
+      categoryId,
+      studioId,
+      studioName: 'Purge Studio',
+      title: { en: 'Purge Game', vi: 'Purge Game' },
+      description: { en: 'D', vi: 'D' },
+      coverUrl: '',
+    });
+    await db.insert(events).values({
+      id: eventId,
+      gameId,
+      userId: expiredUserId,
+      sessionId: `s-${token}`,
+      eventType: 'gameplayStart',
+      trafficSource: 'portal',
+      occurredAt: new Date(`${eventDate}T12:00:00.000Z`),
+      eventDate,
+    });
+    await db.insert(gameReports).values({
+      id: reportId,
+      gameId,
+      userId: expiredUserId,
+      detail: 'purge concurrency test',
+    });
+
+    // Hold a row lock on the expired user's game_reports row so purge-accounts pauses
+    // deterministically right after `DELETE FROM events` and before `DELETE FROM users`.
+    blockerTx = db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM ${gameReports} WHERE id = ${reportId} FOR UPDATE`);
+      blockerReady();
+      await blockerReleased;
+    });
+    await blockerLocked;
+
+    const workerDone = new Promise<void>((resolve, reject) => {
+      runtime.worker.once('completed', () => resolve());
+      runtime.worker.once('failed', (_job, error) => reject(error));
+    });
+    await queue.add('purge-accounts', {});
+
+    // Wait until purge-accounts holds RowExclusiveLock on events and is blocked on game_reports.
+    let pausedAfterEventsDelete = false;
+    for (let i = 0; i < 100; i += 1) {
+      const rows = (await db.execute(sql`
+        SELECT 1
+        FROM pg_locks l_ev
+        JOIN pg_locks l_gr ON l_gr.pid = l_ev.pid
+        JOIN pg_locks l_wait ON l_wait.pid = l_ev.pid
+        WHERE l_ev.relation = 'events'::regclass
+          AND l_ev.mode = 'RowExclusiveLock'
+          AND l_ev.granted = true
+          AND l_gr.relation = 'game_reports'::regclass
+          AND l_gr.mode = 'RowExclusiveLock'
+          AND l_gr.granted = true
+          AND l_wait.granted = false
+        LIMIT 1
+      `)) as Array<unknown>;
+      if (rows.length > 0) {
+        pausedAfterEventsDelete = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(pausedAfterEventsDelete, true, 'purge-accounts did not pause on game_reports after deleting events');
+
+    // Start ensureEventsPartition for a fresh partition while purge-accounts is paused.
+    const ensurePromise = ensureEventsPartition(db, futureDate);
+    for (let i = 0; i < 50; i += 1) {
+      const waiting = (await db.execute(sql`
+        SELECT 1
+        FROM pg_locks
+        WHERE relation IN ('users'::regclass, 'events'::regclass)
+          AND granted = false
+        LIMIT 1
+      `)) as Array<unknown>;
+      if (waiting.length > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    releaseBlocker();
+    await blockerTx;
+    const [, createdPartition] = await Promise.all([workerDone, ensurePromise]);
+    assert.equal(createdPartition, `events_${futureDate.replaceAll('-', '')}`);
+
+    const remainingUsers = await db.select({ id: users.id }).from(users).where(eq(users.id, expiredUserId));
+    assert.equal(remainingUsers.length, 0);
+  } finally {
+    releaseBlocker();
+    await blockerTx?.catch(() => {});
+    await runtime.worker.close();
+    await queue.obliterate({ force: true }).catch(() => {});
+    await queue.close();
+    await db.delete(events).where(eq(events.id, eventId)).catch(() => {});
+    await db.delete(gameReports).where(eq(gameReports.id, reportId)).catch(() => {});
+    await db.delete(games).where(eq(games.id, gameId)).catch(() => {});
+    await db.delete(categories).where(eq(categories.id, categoryId)).catch(() => {});
+    await db.delete(studios).where(eq(studios.id, studioId)).catch(() => {});
+    await db.delete(users).where(eq(users.id, expiredUserId)).catch(() => {});
+    await dropEventsPartition(db, futureDate).catch(() => {});
+    await close();
+  }
+});
+
+test('catalog-trends does not deadlock (40P01) with concurrent ensure_events_partition', async () => {
+  const token = randomUUID().slice(0, 12);
+  const prefix = `gp-trend-ddl-${token}`;
+  const dayOffset = parseInt(token.slice(0, 4), 16) % 3650;
+  const futureDate = new Date(Date.UTC(2096, 0, 1 + dayOffset)).toISOString().slice(0, 10);
+
+  const { db, close } = connectDatabase(dbUrl);
+  const runtime = createStatsWorker({ db, redisUrl, queuePrefix: prefix });
+  const queue = new Queue('daily-stats', { prefix, connection: { url: redisUrl, maxRetriesPerRequest: 1 } });
+
+  let lockedGames!: () => void;
+  const gamesLocked = new Promise<void>((resolve) => {
+    lockedGames = resolve;
+  });
+  let partitionTx: Promise<string | undefined> | undefined;
+
+  try {
+    await runtime.worker.waitUntilReady();
+    await queue.waitUntilReady();
+    await dropEventsPartition(db, futureDate);
+
+    // Hold the canonical advisory lock + ShareRowExclusiveLock on users, games (matching
+    // ensure_events_partition's pre-DDL state) until catalog-trends blocks on games, then create.
+    partitionTx = db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('gp.events_partition', 0))`);
+      await tx.execute(sql`LOCK TABLE ${users}, ${games} IN SHARE ROW EXCLUSIVE MODE`);
+      lockedGames();
+      let blockedOnGames = false;
+      for (let i = 0; i < 100; i += 1) {
+        const rows = (await db.execute(sql`
+          SELECT 1
+          FROM pg_locks
+          WHERE relation = 'games'::regclass
+            AND mode = 'RowExclusiveLock'
+            AND granted = false
+          LIMIT 1
+        `)) as Array<unknown>;
+        if (rows.length > 0) {
+          blockedOnGames = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.equal(blockedOnGames, true, 'catalog-trends did not block on games table lock');
+      const [row] = (await tx.execute(sql`SELECT ensure_events_partition(${futureDate}::date) AS "name"`)) as unknown as Array<{ name: string }>;
+      return row?.name;
+    });
+
+    await gamesLocked;
+
+    const workerDone = new Promise<void>((resolve, reject) => {
+      runtime.worker.once('completed', () => resolve());
+      runtime.worker.once('failed', (_job, error) => reject(error));
+    });
+    await queue.add('catalog-trends', {});
+
+    const [createdPartition] = await Promise.all([partitionTx, workerDone]);
+    assert.equal(createdPartition, `events_${futureDate.replaceAll('-', '')}`);
+  } finally {
+    await partitionTx?.catch(() => {});
+    await runtime.worker.close();
+    await queue.obliterate({ force: true }).catch(() => {});
+    await queue.close();
+    await dropEventsPartition(db, futureDate).catch(() => {});
+    await close();
+  }
+});
+
+test('catalog-trends does not deadlock (40P01) with concurrent FOR NO KEY UPDATE -> UPDATE games', async () => {
+  const token = randomUUID().slice(0, 12);
+  const prefix = `gp-trend-qa-${token}`;
+  const studioId = `w-qa-studio-${token}`;
+  const categoryId = `w-qa-cat-${token}`;
+  const gameId = `w-qa-game-${token}`;
+
+  const { db, close } = connectDatabase(dbUrl);
+  const runtime = createStatsWorker({ db, redisUrl, queuePrefix: prefix });
+  const queue = new Queue('daily-stats', { prefix, connection: { url: redisUrl, maxRetriesPerRequest: 1 } });
+
+  let lockedRow!: () => void;
+  const rowLocked = new Promise<void>((resolve) => {
+    lockedRow = resolve;
+  });
+  let qaTx: Promise<void> | undefined;
+
+  try {
+    await runtime.worker.waitUntilReady();
+    await queue.waitUntilReady();
+
+    await db.insert(studios).values({ id: studioId, name: 'QA Studio', refCode: `ref-${token}`, status: 'approved' });
+    await db.insert(categories).values({ id: categoryId, name: { en: 'Puzzle', vi: 'Giải đố' } });
+    await db.insert(games).values({
+      id: gameId,
+      slug: gameId,
+      categoryId,
+      studioId,
+      studioName: 'QA Studio',
+      title: { en: 'QA Game', vi: 'QA Game' },
+      description: { en: 'D', vi: 'D' },
+      coverUrl: '',
+      status: 'published',
+      firstPublishedAt: new Date(),
+    });
+
+    // Simulate QA/Admin review/curation transaction: FOR NO KEY UPDATE on games,
+    // wait until catalog-trends blocks on the row lock, then UPDATE games.
+    qaTx = db.transaction(async (tx) => {
+      const [{ pid }] = (await tx.execute(sql`SELECT pg_backend_pid() AS "pid"`)) as unknown as Array<{ pid: number }>;
+      await tx.execute(sql`SELECT id FROM ${games} WHERE id = ${gameId} FOR NO KEY UPDATE`);
+      lockedRow();
+
+      let blockedOnRow = false;
+      for (let i = 0; i < 100; i += 1) {
+        const rows = (await db.execute(sql`
+          SELECT 1
+          FROM pg_locks waiting
+          JOIN pg_locks holder
+            ON holder.locktype = 'transactionid'
+           AND holder.transactionid = waiting.transactionid
+           AND holder.granted = true
+          WHERE holder.pid = ${pid}
+            AND waiting.granted = false
+          LIMIT 1
+        `)) as Array<unknown>;
+        if (rows.length > 0) {
+          blockedOnRow = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.equal(blockedOnRow, true, 'catalog-trends did not block on games row lock');
+
+      await tx.execute(sql`UPDATE ${games} SET updated_at = now() WHERE id = ${gameId}`);
+    });
+
+    await rowLocked;
+
+    const workerDone = new Promise<void>((resolve, reject) => {
+      runtime.worker.once('completed', () => resolve());
+      runtime.worker.once('failed', (_job, error) => reject(error));
+    });
+    await queue.add('catalog-trends', {});
+
+    await Promise.all([qaTx, workerDone]);
+  } finally {
+    await qaTx?.catch(() => {});
+    await runtime.worker.close();
+    await queue.obliterate({ force: true }).catch(() => {});
+    await queue.close();
+    await db.delete(games).where(eq(games.id, gameId)).catch(() => {});
+    await db.delete(categories).where(eq(categories.id, categoryId)).catch(() => {});
+    await db.delete(studios).where(eq(studios.id, studioId)).catch(() => {});
     await close();
   }
 });

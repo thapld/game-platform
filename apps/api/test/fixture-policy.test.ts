@@ -3,7 +3,9 @@ import { DeleteObjectsCommand, ListObjectsV2Command, type S3Client } from '@aws-
 import { connectDatabase, databaseUrl } from '@gp/db';
 import { users } from '@gp/db/auth';
 import { categories, gameReports, games, houseAds } from '@gp/db/catalog';
-import { dailyGameStats, ensureEventsPartition, events, revenueAllocations, revenueImports } from '@gp/db/events';
+import {
+  dailyGameStats, dropEventsPartition, ensureEventsPartition, events, revenueAllocations, revenueImports,
+} from '@gp/db/events';
 import { cloudData, leaderboardsDef, scores } from '@gp/db/leaderboard';
 import { achievementsDef, achievementsUser, favorites, likes, playSessions, ratings } from '@gp/db/player';
 import { builds, gameBackendDomains, studioAgreements, studioGameDefinitions, studioMembers, studios } from '@gp/db/studio';
@@ -797,7 +799,7 @@ describe('bootstrapCategories and purgeFixtures', () => {
     }
 
     const [purgeResult, partitionResult] = await Promise.allSettled([purgePromise, partitionPromise]);
-    await db.execute(sql.raw(`DROP TABLE IF EXISTS "${partitionName}"`));
+    await dropEventsPartition(db, day);
 
     expect(purgeResult.status).toBe('fulfilled');
     expect(partitionResult).toEqual({ status: 'fulfilled', value: partitionName });
