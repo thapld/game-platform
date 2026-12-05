@@ -1,15 +1,21 @@
 import { DeleteObjectsCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3';
 import { connectDatabase, databaseUrl } from '@gp/db';
-import { categories, games } from '@gp/db/catalog';
-import { builds, studios } from '@gp/db/studio';
+import { users } from '@gp/db/auth';
+import { categories, gameReports, games, houseAds } from '@gp/db/catalog';
+import { dailyGameStats, ensureEventsPartition, events, revenueAllocations, revenueImports } from '@gp/db/events';
+import { cloudData, leaderboardsDef, scores } from '@gp/db/leaderboard';
+import { achievementsDef, achievementsUser, favorites, likes, playSessions, ratings } from '@gp/db/player';
+import { builds, gameBackendDomains, studioAgreements, studioGameDefinitions, studioMembers, studios } from '@gp/db/studio';
 import { eq, inArray } from 'drizzle-orm';
 import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, afterEach, describe, expect, test } from 'vitest';
 import { bootstrapCategories } from '../src/catalog/bootstrap-categories.js';
 import { defaultCategories } from '../src/catalog/categories.js';
 import { fixtureGames } from '../src/catalog/fixtures.js';
 import {
+  FIXTURE_DEPENDENT_FKS,
   FIXTURE_GAMES,
   FIXTURE_S3_KEYS,
   FIXTURE_S3_PREFIX,
@@ -96,7 +102,12 @@ describe('bootstrapCategories and purgeFixtures', () => {
   const testRunId = crypto.randomUUID().slice(0, 8);
   const realStudioId = `real-studio-${testRunId}`;
   const realGameId = `real-game-${testRunId}`;
-  const tempIdsToCleanup: { games: string[]; studios: string[] } = { games: [], studios: [] };
+  const tempIdsToCleanup: {
+    games: string[];
+    studios: string[];
+    users: string[];
+    revenueImports: string[];
+  } = { games: [], studios: [], users: [], revenueImports: [] };
 
   async function seedTestFixtures() {
     await bootstrapCategories(db);
@@ -110,24 +121,33 @@ describe('bootstrapCategories and purgeFixtures', () => {
       })
       .onConflictDoNothing();
     await db.insert(games).values(fixtureGames).onConflictDoNothing();
-    await db
-      .insert(builds)
-      .values({
-        id: `demo-build-${testRunId}`,
-        gameId: 'sample',
-        version: '1.0.0',
-        size: 1024,
-        status: 'approved',
-      })
-      .onConflictDoNothing();
+  }
+
+  async function createTestUser(suffix: string) {
+    const userId = `fixture-test-user-${testRunId}-${suffix}`;
+    tempIdsToCleanup.users.push(userId);
+    await db.insert(users).values({
+      id: userId,
+      name: `Test User ${suffix}`,
+      email: `${userId}@example.test`,
+      emailVerified: true,
+      username: `fixture_test_${testRunId}_${suffix}`,
+    });
+    return userId;
   }
 
   afterEach(async () => {
+    if (tempIdsToCleanup.revenueImports.length > 0) {
+      await db.delete(revenueImports).where(inArray(revenueImports.id, tempIdsToCleanup.revenueImports.splice(0)));
+    }
     if (tempIdsToCleanup.games.length > 0) {
       await db.delete(games).where(inArray(games.id, tempIdsToCleanup.games.splice(0)));
     }
     if (tempIdsToCleanup.studios.length > 0) {
       await db.delete(studios).where(inArray(studios.id, tempIdsToCleanup.studios.splice(0)));
+    }
+    if (tempIdsToCleanup.users.length > 0) {
+      await db.delete(users).where(inArray(users.id, tempIdsToCleanup.users.splice(0)));
     }
     await db.delete(games).where(eq(games.studioId, FIXTURE_STUDIO_ID));
     await db.delete(studios).where(eq(studios.id, FIXTURE_STUDIO_ID));
@@ -156,8 +176,26 @@ describe('bootstrapCategories and purgeFixtures', () => {
     expect(fixtureGameRows).toHaveLength(0);
   });
 
-  test('purgeFixtures dry-run reports exact targets without mutating DB or S3', async () => {
+  test('purgeFixtures dry-run reports exact targets and allowed telemetry without mutating DB or S3', async () => {
     await seedTestFixtures();
+    const today = new Date().toISOString().slice(0, 10);
+    await ensureEventsPartition(db, today);
+    await db.insert(playSessions).values({
+      id: `telemetry-ps-${testRunId}`,
+      gameId: 'sample',
+      durationSeconds: 15,
+    });
+    await db.insert(dailyGameStats).values({
+      statDate: today,
+      gameId: 'sample',
+      plays: 3,
+    });
+    await db.insert(events).values({
+      id: `telemetry-ev-${testRunId}`,
+      gameId: 'sample',
+      eventType: 'launch',
+      eventDate: today,
+    });
     const s3 = createMemoryS3([...FIXTURE_S3_KEYS, 'games/real-game/v1/index.html']);
 
     const report = await purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: false });
@@ -169,7 +207,10 @@ describe('bootstrapCategories and purgeFixtures', () => {
       name: 'Studio Kinetic',
       refCode: FIXTURE_STUDIO_ID,
     });
-    expect(report.cascadeCounts.builds).toBeGreaterThanOrEqual(1);
+    expect(report.cascadeCounts.play_sessions).toBeGreaterThanOrEqual(1);
+    expect(report.cascadeCounts.daily_game_stats).toBeGreaterThanOrEqual(1);
+    expect(report.cascadeCounts.events).toBeGreaterThanOrEqual(1);
+    expect(report.cascadeCounts.builds).toBe(0);
     expect(report.matchedS3Keys).toEqual([...FIXTURE_S3_KEYS].sort());
     expect(report.preservedCategoryCount).toBeGreaterThanOrEqual(7);
     expect(report.deletedGamesCount).toBe(0);
@@ -182,8 +223,26 @@ describe('bootstrapCategories and purgeFixtures', () => {
     expect(remainingGames).toHaveLength(FIXTURE_GAMES.length);
   });
 
-  test('purgeFixtures --execute deletes only fixture rows and 4 S3 keys, preserves categories and real data, and is idempotent', async () => {
+  test('purgeFixtures --execute deletes only fixture rows, allowed telemetry, and 4 S3 keys, preserves categories and real data, and is idempotent', async () => {
     await seedTestFixtures();
+    const today = new Date().toISOString().slice(0, 10);
+    await ensureEventsPartition(db, today);
+    await db.insert(playSessions).values({
+      id: `telemetry-ps-exec-${testRunId}`,
+      gameId: 'sample',
+      durationSeconds: 30,
+    });
+    await db.insert(dailyGameStats).values({
+      statDate: today,
+      gameId: 'sample',
+      plays: 5,
+    });
+    await db.insert(events).values({
+      id: `telemetry-ev-exec-${testRunId}`,
+      gameId: 'sample',
+      eventType: 'launch',
+      eventDate: today,
+    });
     tempIdsToCleanup.studios.push(realStudioId);
     tempIdsToCleanup.games.push(realGameId);
     await db.insert(studios).values({
@@ -208,6 +267,9 @@ describe('bootstrapCategories and purgeFixtures', () => {
 
     const first = await purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true });
     expect(first.mode).toBe('execute');
+    expect(first.cascadeCounts.play_sessions).toBeGreaterThanOrEqual(1);
+    expect(first.cascadeCounts.daily_game_stats).toBeGreaterThanOrEqual(1);
+    expect(first.cascadeCounts.events).toBeGreaterThanOrEqual(1);
     expect(first.deletedGamesCount).toBe(FIXTURE_GAMES.length);
     expect(first.deletedStudioCount).toBe(1);
     expect(first.deletedS3Count).toBe(4);
@@ -219,6 +281,11 @@ describe('bootstrapCategories and purgeFixtures', () => {
     expect(realStudio).toHaveLength(1);
     expect(realGame).toHaveLength(1);
     expect([...s3.keys]).toEqual([`games/${realGameId}/v1/index.html`]);
+
+    // Telemetry rows for fixture games are deleted.
+    expect(await db.select({ id: playSessions.id }).from(playSessions).where(eq(playSessions.gameId, 'sample'))).toHaveLength(0);
+    expect(await db.select({ gameId: dailyGameStats.gameId }).from(dailyGameStats).where(eq(dailyGameStats.gameId, 'sample'))).toHaveLength(0);
+    expect(await db.select({ id: events.id }).from(events).where(eq(events.gameId, 'sample'))).toHaveLength(0);
 
     // Re-running is idempotent.
     const second = await purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true });
@@ -296,5 +363,274 @@ describe('bootstrapCategories and purgeFixtures', () => {
     await expect(purgeFixtures({ db, s3: truncatedS3.client, bucket: 'test-bucket', execute: false })).rejects.toThrow(
       /Safety abort: S3 listing.*truncated/,
     );
+  });
+
+  test('purgeFixtures aborts on blocking account, studio, and money dependent rows (favorites, builds, revenue_allocations by studio_id)', async () => {
+    // 1. favorites (player/account data)
+    await seedTestFixtures();
+    const userId = await createTestUser('fav');
+    await db.insert(favorites).values({ userId, gameId: 'sample' });
+    const s3Fav = createMemoryS3([...FIXTURE_S3_KEYS]);
+    await expect(purgeFixtures({ db, s3: s3Fav.client, bucket: 'test-bucket', execute: false })).rejects.toThrow(
+      /Safety abort:.*favorites: 1/,
+    );
+    await expect(purgeFixtures({ db, s3: s3Fav.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*favorites: 1/,
+    );
+    expect(s3Fav.deletedBatches).toHaveLength(0);
+    expect(await db.select({ id: games.id }).from(games).where(eq(games.studioId, FIXTURE_STUDIO_ID))).toHaveLength(
+      FIXTURE_GAMES.length,
+    );
+    await db.delete(favorites).where(eq(favorites.userId, userId));
+
+    // 2. builds (studio build data)
+    await db.insert(builds).values({
+      id: `blocking-build-${testRunId}`,
+      gameId: 'sample',
+      version: '1.0.0',
+      size: 1024,
+      status: 'approved',
+    });
+    const s3Builds = createMemoryS3([...FIXTURE_S3_KEYS]);
+    await expect(purgeFixtures({ db, s3: s3Builds.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*builds: 1/,
+    );
+    expect(s3Builds.deletedBatches).toHaveLength(0);
+    await db.delete(builds).where(eq(builds.id, `blocking-build-${testRunId}`));
+
+    // 3. revenue_allocations by studio_id (even when game_id is a non-fixture game!)
+    tempIdsToCleanup.studios.push(realStudioId);
+    tempIdsToCleanup.games.push(realGameId);
+    const importId = `rev-import-${testRunId}`;
+    tempIdsToCleanup.revenueImports.push(importId);
+    await db.insert(studios).values({
+      id: realStudioId,
+      name: 'Real Studio',
+      refCode: realStudioId,
+      status: 'approved',
+    });
+    await db.insert(games).values({
+      id: realGameId,
+      slug: realGameId,
+      title: { en: 'Real Game', vi: 'Real Game' },
+      description: { en: 'Real', vi: 'Real' },
+      categoryId: 'action',
+      coverUrl: '',
+      studioId: realStudioId,
+      studioName: 'Real Studio',
+      status: 'published',
+    });
+    await db.insert(revenueImports).values({
+      id: importId,
+      filename: 'test.csv',
+      csvContent: 'date,gross_revenue_cents\n2026-12-05,100',
+    });
+    await db.insert(revenueAllocations).values({
+      id: `rev-alloc-${testRunId}`,
+      importId,
+      statDate: '2026-12-05',
+      gameId: realGameId,
+      studioId: FIXTURE_STUDIO_ID,
+      trafficSource: 'portal',
+      shareBps: 5000,
+    });
+    const s3Rev = createMemoryS3([...FIXTURE_S3_KEYS]);
+    await expect(purgeFixtures({ db, s3: s3Rev.client, bucket: 'test-bucket', execute: false })).rejects.toThrow(
+      /Safety abort:.*revenue_allocations: 1/,
+    );
+    await expect(purgeFixtures({ db, s3: s3Rev.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*revenue_allocations: 1/,
+    );
+    expect(s3Rev.deletedBatches).toHaveLength(0);
+    expect(await db.select({ id: studios.id }).from(studios).where(eq(studios.id, FIXTURE_STUDIO_ID))).toHaveLength(1);
+  });
+
+  test('purgeFixtures aborts on all remaining blocking FK table classes', async () => {
+    await seedTestFixtures();
+    const userId = await createTestUser('all-classes');
+    const s3 = createMemoryS3([...FIXTURE_S3_KEYS]);
+
+    // studio_members
+    await db.insert(studioMembers).values({ studioId: FIXTURE_STUDIO_ID, userId });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*studio_members: 1/,
+    );
+    await db.delete(studioMembers).where(eq(studioMembers.userId, userId));
+
+    // studio_agreements
+    await db.insert(studioAgreements).values({ studioId: FIXTURE_STUDIO_ID, version: 'v1', acceptedBy: userId });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*studio_agreements: 1/,
+    );
+    await db.delete(studioAgreements).where(eq(studioAgreements.studioId, FIXTURE_STUDIO_ID));
+
+    // likes, ratings, cloud_data, game_reports, house_ads, game_backend_domains, studio_game_definitions
+    await db.insert(likes).values({ userId, gameId: 'sample' });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*likes: 1/,
+    );
+    await db.delete(likes).where(eq(likes.userId, userId));
+
+    await db.insert(ratings).values({ userId, gameId: 'sample', score: 5 });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*ratings: 1/,
+    );
+    await db.delete(ratings).where(eq(ratings.userId, userId));
+
+    await db.insert(cloudData).values({ userId, gameId: 'sample', key: 'save', value: { hp: 10 }, sizeBytes: 10 });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*cloud_data: 1/,
+    );
+    await db.delete(cloudData).where(eq(cloudData.userId, userId));
+
+    await db.insert(gameReports).values({ id: `rep-${testRunId}`, gameId: 'sample', userId, detail: 'bug' });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*game_reports: 1/,
+    );
+    await db.delete(gameReports).where(eq(gameReports.id, `rep-${testRunId}`));
+
+    await db.insert(houseAds).values({
+      id: `ad-${testRunId}`,
+      gameId: 'sample',
+      title: { en: 'Ad', vi: 'Ad' },
+      imageUrl: 'https://example.test/ad.png',
+    });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*house_ads: 1/,
+    );
+    await db.delete(houseAds).where(eq(houseAds.id, `ad-${testRunId}`));
+
+    await db.insert(gameBackendDomains).values({ gameId: 'sample', origin: 'https://api.example.test' });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*game_backend_domains: 1/,
+    );
+    await db.delete(gameBackendDomains).where(eq(gameBackendDomains.gameId, 'sample'));
+
+    await db.insert(studioGameDefinitions).values({ gameId: 'sample', achievements: [], leaderboards: [] });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*studio_game_definitions: 1/,
+    );
+    await db.delete(studioGameDefinitions).where(eq(studioGameDefinitions.gameId, 'sample'));
+
+    // achievements_def & achievements_user
+    await db.insert(achievementsDef).values({
+      gameId: 'sample',
+      id: 'ach1',
+      name: { en: 'First', vi: 'First' },
+      xp: 10,
+    });
+    await db.insert(achievementsUser).values({
+      userId,
+      gameId: 'sample',
+      achievementId: 'ach1',
+      progress: 1,
+      unlocked: true,
+    });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*achievements_def: 1.*achievements_user: 1/,
+    );
+    await db.delete(achievementsDef).where(eq(achievementsDef.gameId, 'sample'));
+
+    // leaderboards_def & scores
+    await db.insert(leaderboardsDef).values({
+      gameId: 'sample',
+      id: 'lb1',
+      name: { en: 'Top', vi: 'Top' },
+      min: 0,
+      max: 1000,
+    });
+    await db.insert(scores).values({
+      gameId: 'sample',
+      boardId: 'lb1',
+      userId,
+      score: 42,
+    });
+    await expect(purgeFixtures({ db, s3: s3.client, bucket: 'test-bucket', execute: true })).rejects.toThrow(
+      /Safety abort:.*leaderboards_def: 1.*scores: 1/,
+    );
+    await db.delete(leaderboardsDef).where(eq(leaderboardsDef.gameId, 'sample'));
+  });
+
+  test('purgeFixtures runs inside one db.transaction and rolls back on deleted row-count mismatch', async () => {
+    await seedTestFixtures();
+    await db.insert(playSessions).values({
+      id: `rollback-ps-${testRunId}`,
+      gameId: 'sample',
+      durationSeconds: 10,
+    });
+    const s3 = createMemoryS3([...FIXTURE_S3_KEYS]);
+
+    let txCount = 0;
+    const wrappedDb = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'transaction') {
+          return async (fn: (tx: unknown) => Promise<unknown>) => {
+            txCount += 1;
+            return target.transaction(async (realTx) => {
+              const txProxy = new Proxy(realTx, {
+                get(txTarget, txProp, txReceiver) {
+                  if (txProp === 'delete') {
+                    return (table: unknown) => {
+                      const builder = txTarget.delete(table as never);
+                      if (table === studios) {
+                        return {
+                          where: () => ({
+                            returning: async () => [],
+                          }),
+                        };
+                      }
+                      return builder;
+                    };
+                  }
+                  return Reflect.get(txTarget, txProp, txReceiver);
+                },
+              });
+              return fn(txProxy);
+            });
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    await expect(
+      purgeFixtures({ db: wrappedDb, s3: s3.client, bucket: 'test-bucket', execute: true }),
+    ).rejects.toThrow(/Safety abort:.*expected to delete 1 fixture studio, deleted 0/);
+
+    expect(txCount).toBe(1);
+    expect(s3.deletedBatches).toHaveLength(0);
+    // Transaction rolled back: all 9 fixture games, the studio, and the telemetry row still exist!
+    expect(await db.select({ id: games.id }).from(games).where(eq(games.studioId, FIXTURE_STUDIO_ID))).toHaveLength(
+      FIXTURE_GAMES.length,
+    );
+    expect(await db.select({ id: studios.id }).from(studios).where(eq(studios.id, FIXTURE_STUDIO_ID))).toHaveLength(1);
+    expect(await db.select({ id: playSessions.id }).from(playSessions).where(eq(playSessions.gameId, 'sample'))).toHaveLength(1);
+  });
+
+  test('every FK to games or studios in packages/db migrations is classified in FIXTURE_DEPENDENT_FKS', () => {
+    const migrationsDir = resolve(import.meta.dirname, '../../../packages/db/migrations');
+    const sqlFiles = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+    const fkRegex = /ALTER TABLE "([^"]+)" ADD CONSTRAINT "[^"]+" FOREIGN KEY \("([^"]+)"\) REFERENCES "public"\."(games|studios)"\("id"\)/g;
+
+    const migrationFks: Array<{ tableName: string; columnName: string; targetTable: string }> = [];
+    for (const file of sqlFiles) {
+      const content = readFileSync(resolve(migrationsDir, file), 'utf8');
+      for (const match of content.matchAll(fkRegex)) {
+        migrationFks.push({
+          tableName: match[1],
+          columnName: match[2],
+          targetTable: match[3],
+        });
+      }
+    }
+
+    expect(migrationFks.length).toBeGreaterThan(0);
+    const classified = new Set(FIXTURE_DEPENDENT_FKS.map((fk) => `${fk.tableName}.${fk.columnName}->${fk.targetTable}`));
+    for (const fk of migrationFks) {
+      expect(
+        classified.has(`${fk.tableName}.${fk.columnName}->${fk.targetTable}`),
+        `Unclassified FK in migrations: ${fk.tableName}.${fk.columnName} -> ${fk.targetTable}`,
+      ).toBe(true);
+    }
   });
 });

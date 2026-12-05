@@ -8,7 +8,7 @@ import { cloudData, leaderboardsDef, scores } from '@gp/db/leaderboard';
 import { achievementsDef, achievementsUser, favorites, likes, playSessions, ratings } from '@gp/db/player';
 import { builds, gameBackendDomains, studioAgreements, studioGameDefinitions, studioMembers, studios } from '@gp/db/studio';
 import { storageConfig } from '@gp/hosting';
-import { count, eq, inArray, or } from 'drizzle-orm';
+import { and, count, eq, inArray, or, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 
 export const FIXTURE_STUDIO_ID = 'kinetic-fixture';
@@ -39,6 +39,39 @@ const fixtureSlugs = FIXTURE_GAMES.map((g) => g.slug);
 const fixtureS3KeySet = new Set<string>(FIXTURE_S3_KEYS);
 
 export type PurgeDb = ReturnType<typeof connectDatabase>['db'];
+type PurgeExecutor = Pick<PurgeDb, 'select' | 'delete'>;
+
+export type FixtureDependentFk = {
+  tableName: string;
+  columnName: string;
+  targetTable: 'games' | 'studios';
+  policy: 'abort' | 'telemetry';
+  table: PgTable;
+  column: AnyPgColumn;
+};
+
+export const FIXTURE_DEPENDENT_FKS: readonly FixtureDependentFk[] = [
+  { tableName: 'builds', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: builds, column: builds.gameId },
+  { tableName: 'game_reports', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: gameReports, column: gameReports.gameId },
+  { tableName: 'house_ads', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: houseAds, column: houseAds.gameId },
+  { tableName: 'favorites', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: favorites, column: favorites.gameId },
+  { tableName: 'likes', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: likes, column: likes.gameId },
+  { tableName: 'ratings', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: ratings, column: ratings.gameId },
+  { tableName: 'play_sessions', columnName: 'game_id', targetTable: 'games', policy: 'telemetry', table: playSessions, column: playSessions.gameId },
+  { tableName: 'achievements_def', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: achievementsDef, column: achievementsDef.gameId },
+  { tableName: 'achievements_user', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: achievementsUser, column: achievementsUser.gameId },
+  { tableName: 'leaderboards_def', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: leaderboardsDef, column: leaderboardsDef.gameId },
+  { tableName: 'scores', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: scores, column: scores.gameId },
+  { tableName: 'cloud_data', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: cloudData, column: cloudData.gameId },
+  { tableName: 'events', columnName: 'game_id', targetTable: 'games', policy: 'telemetry', table: events, column: events.gameId },
+  { tableName: 'daily_game_stats', columnName: 'game_id', targetTable: 'games', policy: 'telemetry', table: dailyGameStats, column: dailyGameStats.gameId },
+  { tableName: 'revenue_allocations', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: revenueAllocations, column: revenueAllocations.gameId },
+  { tableName: 'revenue_allocations', columnName: 'studio_id', targetTable: 'studios', policy: 'abort', table: revenueAllocations, column: revenueAllocations.studioId },
+  { tableName: 'game_backend_domains', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: gameBackendDomains, column: gameBackendDomains.gameId },
+  { tableName: 'studio_game_definitions', columnName: 'game_id', targetTable: 'games', policy: 'abort', table: studioGameDefinitions, column: studioGameDefinitions.gameId },
+  { tableName: 'studio_members', columnName: 'studio_id', targetTable: 'studios', policy: 'abort', table: studioMembers, column: studioMembers.studioId },
+  { tableName: 'studio_agreements', columnName: 'studio_id', targetTable: 'studios', policy: 'abort', table: studioAgreements, column: studioAgreements.studioId },
+] as const;
 
 export type PurgeFixturesOptions = {
   execute?: boolean;
@@ -59,38 +92,7 @@ export type PurgeFixturesReport = {
   deletedS3Count: number;
 };
 
-async function inspectTargets(db: PurgeDb, s3: Pick<S3Client, 'send'>, bucket: string) {
-  const candidateGames = await db
-    .select({ id: games.id, slug: games.slug, studioId: games.studioId })
-    .from(games)
-    .where(or(inArray(games.id, fixtureIds), inArray(games.slug, fixtureSlugs), eq(games.studioId, FIXTURE_STUDIO_ID)));
-
-  for (const game of candidateGames) {
-    if (game.studioId !== FIXTURE_STUDIO_ID) {
-      throw new Error(
-        `Safety abort: game (${game.id}, ${game.slug}) belongs to non-fixture studio "${game.studioId}".`,
-      );
-    }
-    if (!fixturePairSet.has(`${game.id}\0${game.slug}`)) {
-      throw new Error(
-        `Safety abort: game (${game.id}, ${game.slug}) under studio "${FIXTURE_STUDIO_ID}" is outside the fixture allowlist.`,
-      );
-    }
-  }
-
-  const candidateStudios = await db
-    .select({ id: studios.id, name: studios.name, refCode: studios.refCode })
-    .from(studios)
-    .where(or(eq(studios.id, FIXTURE_STUDIO_ID), eq(studios.refCode, FIXTURE_STUDIO_ID)));
-
-  for (const studio of candidateStudios) {
-    if (studio.id !== FIXTURE_STUDIO_ID || studio.refCode !== FIXTURE_STUDIO_ID) {
-      throw new Error(
-        `Safety abort: studio (${studio.id}, ref_code=${studio.refCode}) conflicts with fixture studio allowlist.`,
-      );
-    }
-  }
-
+async function inspectS3Targets(s3: Pick<S3Client, 'send'>, bucket: string): Promise<string[]> {
   const listResult = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: FIXTURE_S3_PREFIX }));
   if (listResult.IsTruncated) {
     throw new Error(`Safety abort: S3 listing for prefix "${FIXTURE_S3_PREFIX}" was truncated.`);
@@ -105,43 +107,85 @@ async function inspectTargets(db: PurgeDb, s3: Pick<S3Client, 'send'>, bucket: s
     }
   }
 
+  return matchedS3Keys;
+}
+
+async function inspectAndLockDbTargets(tx: PurgeExecutor, lockForUpdate: boolean) {
+  const gamesQuery = tx
+    .select({ id: games.id, slug: games.slug, studioId: games.studioId })
+    .from(games)
+    .where(or(inArray(games.id, fixtureIds), inArray(games.slug, fixtureSlugs), eq(games.studioId, FIXTURE_STUDIO_ID)));
+  const candidateGames = lockForUpdate ? await gamesQuery.for('update') : await gamesQuery;
+
+  for (const game of candidateGames) {
+    if (game.studioId !== FIXTURE_STUDIO_ID) {
+      throw new Error(
+        `Safety abort: game (${game.id}, ${game.slug}) belongs to non-fixture studio "${game.studioId}".`,
+      );
+    }
+    if (!fixturePairSet.has(`${game.id}\0${game.slug}`)) {
+      throw new Error(
+        `Safety abort: game (${game.id}, ${game.slug}) under studio "${FIXTURE_STUDIO_ID}" is outside the fixture allowlist.`,
+      );
+    }
+  }
+
+  const studiosQuery = tx
+    .select({ id: studios.id, name: studios.name, refCode: studios.refCode })
+    .from(studios)
+    .where(or(eq(studios.id, FIXTURE_STUDIO_ID), eq(studios.refCode, FIXTURE_STUDIO_ID)));
+  const candidateStudios = lockForUpdate ? await studiosQuery.for('update') : await studiosQuery;
+
+  for (const studio of candidateStudios) {
+    if (studio.id !== FIXTURE_STUDIO_ID || studio.refCode !== FIXTURE_STUDIO_ID) {
+      throw new Error(
+        `Safety abort: studio (${studio.id}, ref_code=${studio.refCode}) conflicts with fixture studio allowlist.`,
+      );
+    }
+  }
+
   return {
     matchedGames: candidateGames,
     matchedStudio: candidateStudios[0] ?? null,
-    matchedS3Keys,
   };
 }
 
-async function countRows(db: PurgeDb, table: PgTable, column: AnyPgColumn, ids: string[]): Promise<number> {
-  if (ids.length === 0) return 0;
-  const [row] = await db.select({ total: count() }).from(table).where(inArray(column, ids));
+async function countWhere(tx: PurgeExecutor, table: PgTable, condition: SQL | undefined): Promise<number> {
+  if (!condition) return 0;
+  const [row] = await tx.select({ total: count() }).from(table).where(condition);
   return Number(row?.total ?? 0);
 }
 
-async function collectCascadeCounts(db: PurgeDb, gameIds: string[], hasStudio: boolean) {
+async function collectCascadeCounts(tx: PurgeExecutor, gameIds: string[], hasStudio: boolean) {
   const studioIds = hasStudio ? [FIXTURE_STUDIO_ID] : [];
-  const entries = await Promise.all([
-    countRows(db, builds, builds.gameId, gameIds).then((n) => ['builds', n] as const),
-    countRows(db, gameReports, gameReports.gameId, gameIds).then((n) => ['game_reports', n] as const),
-    countRows(db, houseAds, houseAds.gameId, gameIds).then((n) => ['house_ads', n] as const),
-    countRows(db, favorites, favorites.gameId, gameIds).then((n) => ['favorites', n] as const),
-    countRows(db, likes, likes.gameId, gameIds).then((n) => ['likes', n] as const),
-    countRows(db, ratings, ratings.gameId, gameIds).then((n) => ['ratings', n] as const),
-    countRows(db, playSessions, playSessions.gameId, gameIds).then((n) => ['play_sessions', n] as const),
-    countRows(db, achievementsDef, achievementsDef.gameId, gameIds).then((n) => ['achievements_def', n] as const),
-    countRows(db, achievementsUser, achievementsUser.gameId, gameIds).then((n) => ['achievements_user', n] as const),
-    countRows(db, leaderboardsDef, leaderboardsDef.gameId, gameIds).then((n) => ['leaderboards_def', n] as const),
-    countRows(db, scores, scores.gameId, gameIds).then((n) => ['scores', n] as const),
-    countRows(db, cloudData, cloudData.gameId, gameIds).then((n) => ['cloud_data', n] as const),
-    countRows(db, events, events.gameId, gameIds).then((n) => ['events', n] as const),
-    countRows(db, dailyGameStats, dailyGameStats.gameId, gameIds).then((n) => ['daily_game_stats', n] as const),
-    countRows(db, revenueAllocations, revenueAllocations.gameId, gameIds).then((n) => ['revenue_allocations', n] as const),
-    countRows(db, gameBackendDomains, gameBackendDomains.gameId, gameIds).then((n) => ['game_backend_domains', n] as const),
-    countRows(db, studioGameDefinitions, studioGameDefinitions.gameId, gameIds).then((n) => ['studio_game_definitions', n] as const),
-    countRows(db, studioMembers, studioMembers.studioId, studioIds).then((n) => ['studio_members', n] as const),
-    countRows(db, studioAgreements, studioAgreements.studioId, studioIds).then((n) => ['studio_agreements', n] as const),
-  ]);
-  return Object.fromEntries(entries);
+  const fksByTable = new Map<string, FixtureDependentFk[]>();
+  for (const fk of FIXTURE_DEPENDENT_FKS) {
+    const group = fksByTable.get(fk.tableName) ?? [];
+    group.push(fk);
+    fksByTable.set(fk.tableName, group);
+  }
+
+  const cascadeCounts: Record<string, number> = {};
+  const blockingDetails: string[] = [];
+
+  for (const [tableName, fks] of fksByTable.entries()) {
+    const predicates = fks
+      .map((fk) => {
+        const ids = fk.targetTable === 'games' ? gameIds : studioIds;
+        return ids.length > 0 ? inArray(fk.column, ids) : undefined;
+      })
+      .filter((predicate): predicate is SQL => Boolean(predicate));
+
+    const condition = predicates.length === 0 ? undefined : predicates.length === 1 ? predicates[0] : or(...predicates);
+    const total = await countWhere(tx, fks[0].table, condition);
+    cascadeCounts[tableName] = total;
+
+    if (total > 0 && fks.some((fk) => fk.policy === 'abort')) {
+      blockingDetails.push(`${tableName}: ${total}`);
+    }
+  }
+
+  return { cascadeCounts, blockingDetails };
 }
 
 /**
@@ -150,59 +194,125 @@ async function collectCascadeCounts(db: PurgeDb, gameIds: string[], hasStudio: b
  */
 export async function purgeFixtures(options: PurgeFixturesOptions): Promise<PurgeFixturesReport> {
   const { db, s3, bucket, execute = false } = options;
-  const { matchedGames, matchedStudio, matchedS3Keys } = await inspectTargets(db, s3, bucket);
-  const gameIds = matchedGames.map((g) => g.id);
-  const cascadeCounts = await collectCascadeCounts(db, gameIds, Boolean(matchedStudio));
-  const [catRow] = await db.select({ total: count() }).from(categories);
-  const preservedCategoryCount = Number(catRow?.total ?? 0);
+  const matchedS3Keys = await inspectS3Targets(s3, bucket);
+
+  const txResult = await db.transaction(async (tx) => {
+    const { matchedGames, matchedStudio } = await inspectAndLockDbTargets(tx, true);
+    const gameIds = matchedGames.map((g) => g.id);
+    const { cascadeCounts, blockingDetails } = await collectCascadeCounts(tx, gameIds, Boolean(matchedStudio));
+
+    if (blockingDetails.length > 0) {
+      throw new Error(
+        `Safety abort: non-fixture dependent rows reference fixture games/studio (${blockingDetails.join(', ')}).`,
+      );
+    }
+
+    const [catRow] = await tx.select({ total: count() }).from(categories);
+    const preservedCategoryCount = Number(catRow?.total ?? 0);
+
+    if (!execute) {
+      return {
+        matchedGames,
+        matchedStudio,
+        cascadeCounts,
+        preservedCategoryCount,
+        deletedGamesCount: 0,
+        deletedStudioCount: 0,
+      };
+    }
+
+    if (gameIds.length > 0) {
+      for (const fk of FIXTURE_DEPENDENT_FKS) {
+        if (fk.policy !== 'telemetry') continue;
+        const deletedTelemetry = await tx
+          .delete(fk.table)
+          .where(inArray(fk.column, gameIds))
+          .returning({ key: fk.column });
+        const expected = cascadeCounts[fk.tableName] ?? 0;
+        if (deletedTelemetry.length !== expected) {
+          throw new Error(
+            `Safety abort: expected to delete ${expected} ${fk.tableName} rows, deleted ${deletedTelemetry.length}.`,
+          );
+        }
+      }
+
+      const allowlistedPairs = or(...matchedGames.map((g) => and(eq(games.id, g.id), eq(games.slug, g.slug))));
+      const deletedGames = await tx
+        .delete(games)
+        .where(and(inArray(games.id, gameIds), eq(games.studioId, FIXTURE_STUDIO_ID), allowlistedPairs))
+        .returning({ id: games.id });
+      if (deletedGames.length !== matchedGames.length) {
+        throw new Error(
+          `Safety abort: expected to delete ${matchedGames.length} fixture games, deleted ${deletedGames.length}.`,
+        );
+      }
+    }
+
+    if (matchedStudio) {
+      const deletedStudios = await tx
+        .delete(studios)
+        .where(and(eq(studios.id, FIXTURE_STUDIO_ID), eq(studios.refCode, FIXTURE_STUDIO_ID)))
+        .returning({ id: studios.id });
+      if (deletedStudios.length !== 1) {
+        throw new Error(
+          `Safety abort: expected to delete 1 fixture studio, deleted ${deletedStudios.length}.`,
+        );
+      }
+    }
+
+    return {
+      matchedGames,
+      matchedStudio,
+      cascadeCounts,
+      preservedCategoryCount,
+      deletedGamesCount: matchedGames.length,
+      deletedStudioCount: matchedStudio ? 1 : 0,
+    };
+  });
 
   if (!execute) {
     return {
       mode: 'dry-run',
-      matchedGames,
-      matchedStudio,
-      cascadeCounts,
+      matchedGames: txResult.matchedGames,
+      matchedStudio: txResult.matchedStudio,
+      cascadeCounts: txResult.cascadeCounts,
       matchedS3Keys,
-      preservedCategoryCount,
+      preservedCategoryCount: txResult.preservedCategoryCount,
       deletedGamesCount: 0,
       deletedStudioCount: 0,
       deletedS3Count: 0,
     };
   }
 
-  await db.transaction(async (tx) => {
-    if (gameIds.length > 0) {
-      await tx.delete(games).where(inArray(games.id, gameIds));
-    }
-    if (matchedStudio) {
-      await tx.delete(studios).where(eq(studios.id, FIXTURE_STUDIO_ID));
-    }
-  });
-
   if (matchedS3Keys.length > 0) {
-    await s3.send(
+    const deleteResult = await s3.send(
       new DeleteObjectsCommand({
         Bucket: bucket,
         Delete: { Objects: matchedS3Keys.map((Key) => ({ Key })) },
       }),
     );
+    if (deleteResult.Errors && deleteResult.Errors.length > 0) {
+      const details = deleteResult.Errors.map((e) => `${e.Key ?? 'unknown'}:${e.Code ?? 'Unknown'}`).join(', ');
+      throw new Error(`S3 cleanup failed for fixture keys (${details}).`);
+    }
   }
 
-  const after = await inspectTargets(db, s3, bucket);
-  if (after.matchedGames.length > 0 || after.matchedStudio || after.matchedS3Keys.length > 0) {
+  const afterDb = await inspectAndLockDbTargets(db, false);
+  const afterS3Keys = await inspectS3Targets(s3, bucket);
+  if (afterDb.matchedGames.length > 0 || afterDb.matchedStudio || afterS3Keys.length > 0) {
     throw new Error('Post-cleanup verification failed: fixture rows or S3 objects still remain.');
   }
   const [afterCatRow] = await db.select({ total: count() }).from(categories);
 
   return {
     mode: 'execute',
-    matchedGames,
-    matchedStudio,
-    cascadeCounts,
+    matchedGames: txResult.matchedGames,
+    matchedStudio: txResult.matchedStudio,
+    cascadeCounts: txResult.cascadeCounts,
     matchedS3Keys,
     preservedCategoryCount: Number(afterCatRow?.total ?? 0),
-    deletedGamesCount: matchedGames.length,
-    deletedStudioCount: matchedStudio ? 1 : 0,
+    deletedGamesCount: txResult.deletedGamesCount,
+    deletedStudioCount: txResult.deletedStudioCount,
     deletedS3Count: matchedS3Keys.length,
   };
 }
