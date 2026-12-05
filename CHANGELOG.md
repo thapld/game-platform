@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Flaky No-JS Auth E2E Fix
+- Fixed navigation race in `e2e/tests/auth.spec.ts` (`login and register forms never leak credentials into the URL when submitted with JS disabled`) by awaiting `page.waitForURL((url) => url.pathname === action, { waitUntil: 'load' })` before `form.evaluate((el) => (el as HTMLFormElement).submit())`.
+- Eliminated intermittent `page.goto: Navigation to "http://localhost:3100/register" is interrupted by another navigation to "http://localhost:3100/api/auth/sign-in/email"` failures when `page.waitForLoadState('load')` short-circuited on the already-loaded form page.
+- Verified with `pnpm check` (33/33), `pnpm e2e` (26/26), and 30-repeat `--workers=2` runs (30/30 passed vs 14/30 failures on `main`).
+
 ## Unreleased — Production No-Fixtures & Guarded Purge
 - Refused `apps/api/src/catalog/seed.ts` and `apps/game-edge/src/seed.ts` in `NODE_ENV=production` unless `GP_SEED_FIXTURES=true` is set, and switched `infra/deploy.sh` to idempotent `bootstrap:categories` and `ensure:bucket`.
 - Added `apps/api/src/catalog/purge-fixtures.ts` (`--dry-run` default, explicit `--execute`, fail-closed FK/user/S3 guards, and `LOCK TABLE users, games IN ROW EXCLUSIVE MODE` deadlock prevention) with unit/concurrency tests.
