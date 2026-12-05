@@ -19,7 +19,7 @@ const port = Number(process.env.GP_SMOKE_PORT ?? 2443);
 const project = 'gp-smoke-' + randomBytes(4).toString('hex');
 const portalHost = 'play.local.test';
 const gameDomain = 'games.local.test';
-const gameHost = `g-sample.${gameDomain}`;
+const gameHost = performanceRun ? `g-sample.${gameDomain}` : `g-production-smoke.${gameDomain}`;
 const origin = `https://${portalHost}:${port}`;
 const gamePattern = `https://g-{gameId}.${gameDomain}:${port}`;
 const web = 'gp-t6-web:smoke';
@@ -134,6 +134,81 @@ function verifyProdComposeSecurityOpt(envPath) {
   console.log('Verified infra/docker-compose.prod.yml scopes security_opt ["seccomp:unconfined"] to postgres only');
 }
 
+async function verifyNoProdFixtureSeeding(envPath) {
+  const raw = run('docker', ['compose', '--env-file', envPath, '-f', 'infra/docker-compose.prod.yml', 'config', '--format', 'json'], { capture: true });
+  const rendered = JSON.parse(raw);
+  const services = rendered?.services ?? {};
+  const migrateCommand = services.migrate?.command;
+  if (!Array.isArray(migrateCommand) || migrateCommand.length !== 2
+    || !String(migrateCommand[0]).endsWith('drizzle-kit') || migrateCommand[1] !== 'migrate') {
+    throw new Error(`Expected services.migrate.command to run drizzle-kit migrate only, got ${JSON.stringify(migrateCommand)}`);
+  }
+  for (const [name, svc] of Object.entries(services)) {
+    const env = svc?.environment ?? {};
+    if (Object.prototype.hasOwnProperty.call(env, 'GP_SEED_FIXTURES')) {
+      throw new Error(`Expected services.${name} not to set GP_SEED_FIXTURES`);
+    }
+  }
+  const deployScript = await readFile('infra/deploy.sh', 'utf8');
+  if (!deployScript.includes('src/catalog/bootstrap-categories.ts') || !deployScript.includes('src/ensure-bucket.ts')) {
+    throw new Error('Expected infra/deploy.sh to invoke bootstrap-categories.ts and ensure-bucket.ts');
+  }
+  if (deployScript.includes('src/catalog/seed.ts') || deployScript.includes('src/seed.ts')) {
+    throw new Error('Expected infra/deploy.sh not to invoke seed.ts');
+  }
+  console.log('Verified production compose config and infra/deploy.sh do not seed demo fixtures');
+}
+
+function verifyLiveProdContainerNoFixtures() {
+  const apiSeedStatus = compose(['exec', '-T', 'api', './node_modules/.bin/tsx', 'src/catalog/seed.ts'], { tolerate: true });
+  if (apiSeedStatus === 0) {
+    throw new Error('Expected production api container to refuse src/catalog/seed.ts by default');
+  }
+  const edgeSeedStatus = compose(['exec', '-T', 'game-edge', './node_modules/.bin/tsx', 'src/seed.ts'], { tolerate: true });
+  if (edgeSeedStatus === 0) {
+    throw new Error('Expected production game-edge container to refuse src/seed.ts by default');
+  }
+  const dbCountsRaw = compose(['exec', '-T', 'api', './node_modules/.bin/tsx', '-e', `
+    import { count } from 'drizzle-orm';
+    import { connectDatabase, databaseUrl } from '@gp/db';
+    import { categories, games } from '@gp/db/catalog';
+    import { studios } from '@gp/db/studio';
+    void (async () => {
+      const { db, close } = connectDatabase(databaseUrl());
+      try {
+        const [[gameRow], [studioRow], [categoryRow]] = await Promise.all([
+          db.select({ n: count() }).from(games),
+          db.select({ n: count() }).from(studios),
+          db.select({ n: count() }).from(categories),
+        ]);
+        console.log(JSON.stringify({ games: Number(gameRow.n), studios: Number(studioRow.n), categories: Number(categoryRow.n) }));
+      } finally { await close(); }
+    })();
+  `], { capture: true });
+  const dbCounts = JSON.parse(dbCountsRaw.split('\n').at(-1));
+  if (dbCounts.games !== 0 || dbCounts.studios !== 0 || dbCounts.categories !== 7) {
+    throw new Error(`Expected 0 games, 0 studios, 7 categories in production DB, got ${JSON.stringify(dbCounts)}`);
+  }
+  const bucketStateRaw = compose(['exec', '-T', 'game-edge', './node_modules/.bin/tsx', '-e', `
+    import { HeadBucketCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
+    import { storageConfig } from '@gp/hosting';
+    void (async () => {
+      const { bucket, client: config } = storageConfig(process.env);
+      const client = new S3Client(config);
+      try {
+        await client.send(new HeadBucketCommand({ Bucket: bucket }));
+        const list = await client.send(new ListObjectsV2Command({ Bucket: bucket }));
+        console.log(JSON.stringify({ bucket, objectCount: list.Contents?.length ?? 0 }));
+      } finally { client.destroy(); }
+    })();
+  `], { capture: true });
+  const bucketState = JSON.parse(bucketStateRaw.split('\n').at(-1));
+  if (bucketState.objectCount !== 0) {
+    throw new Error(`Expected empty S3 bucket ${bucketState.bucket}, got ${bucketState.objectCount} objects`);
+  }
+  console.log('Verified live production containers refuse seeding and start with 0 games, 0 studios, 7 categories, and an empty bucket');
+}
+
 const compose = (args, options) => run('docker', [...command, ...args], options);
 const randomSecret = () => randomBytes(24).toString('hex');
 const adminEmail = 'qa-smoke@example.test';
@@ -166,6 +241,7 @@ try {
   await writeFile(envFile, Object.entries(values).map(([key, value]) => `${key}='${value}'`).join('\n') + '\n', { mode: 0o600 });
   await verifyBootstrapValidation(envFile);
   verifyProdComposeSecurityOpt(envFile);
+  await verifyNoProdFixtureSeeding(envFile);
   await writeFile(override, `services:
   mailpit:
     image: axllent/mailpit:v1.27
@@ -216,10 +292,17 @@ try {
     console.log('Release smoke verified explicit rollback after a successful health check');
   } else {
     compose(['up', '-d', '--wait', '--wait-timeout', '150']);
-    compose(['exec', '-T', 'api', './node_modules/.bin/tsx', 'src/catalog/seed.ts']);
-    compose(['exec', '-T', 'game-edge', './node_modules/.bin/tsx', 'src/seed.ts']);
+    if (performanceRun) {
+      compose(['exec', '-T', '-e', 'GP_SEED_FIXTURES=true', 'api', './node_modules/.bin/tsx', 'src/catalog/seed.ts']);
+      compose(['exec', '-T', '-e', 'GP_SEED_FIXTURES=true', 'game-edge', './node_modules/.bin/tsx', 'src/seed.ts']);
+    } else {
+      compose(['exec', '-T', 'api', './node_modules/.bin/tsx', 'src/catalog/bootstrap-categories.ts']);
+      compose(['exec', '-T', 'game-edge', './node_modules/.bin/tsx', 'src/ensure-bucket.ts']);
+    }
   }
-  if (!performanceRun) compose(['exec', '-T', '-e', `GP_SMOKE_ADMIN_EMAIL=${adminEmail}`, '-e', `GP_SMOKE_ADMIN_PASSWORD=${adminPassword}`,
+  if (!performanceRun) {
+    verifyLiveProdContainerNoFixtures();
+    compose(['exec', '-T', '-e', `GP_SMOKE_ADMIN_EMAIL=${adminEmail}`, '-e', `GP_SMOKE_ADMIN_PASSWORD=${adminPassword}`,
     'api', './node_modules/.bin/tsx', '-e', `
       import { randomUUID } from 'node:crypto';
       import { hashPassword } from 'better-auth/crypto';
@@ -238,6 +321,7 @@ try {
         } finally { await close(); }
       })();
     `]);
+  }
   const mailpit = compose(['port', 'mailpit', '8025'], { capture: true });
   run('pnpm', ['--filter', '@gp/e2e', 'exec', 'playwright', 'test', '--config=playwright.prod.config.ts',
     ...(performanceRun ? process.argv.slice(3) : [])], {
