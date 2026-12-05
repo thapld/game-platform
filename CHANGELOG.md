@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Events Partition Deadlock Fix (40P01)
+- Added additive migration `0010_ensure_events_partition_lock_order.sql` with `pg_advisory_xact_lock` serialization and canonical `users -> games -> events -> events_default` lock order in `ensure_events_partition`, plus `dropEventsPartition` and API in-flight coalescing.
+- Hardened `purge-accounts` (`apps/worker/src/stats/aggregate.ts`) and `refreshCatalogTrends` (`apps/worker/src/stats/trending.ts`) with `ROW EXCLUSIVE` table locks to prevent `ShareRowExclusiveLock` / `RowExclusiveLock` inversion cycles.
+- Verified with `pnpm check` (33/33) and `pnpm e2e` (26/26) plus new concurrency tests in `apps/api/test/events-partition.test.ts` and `apps/worker/test/stats-revenue.test.ts`.
+
 ## Unreleased — PR #7 & PR #8 Infra Review Follow-ups
 - Aligned `.env` parsing (`read_env_value`) in `infra/bootstrap-vps.sh` and `infra/deploy.sh` with Docker Compose, separated OpenSSL cert/key/expiry diagnostics in `bootstrap-vps.sh`, and isolated `while read` stdin (`</dev/null`) in `deploy.sh`'s `dump_unhealthy_logs`.
 - Added `verifyDeployPreflight` and `verifyCaddyGuard` in `scripts/prod-smoke.mjs`, tightened negative bootstrap assertions and failed/unhealthy release diagnostic checks (`matched=0` and multi-service `matched=1`), and hardened SNI-less/unknown-host 404 and dynamic `gameDomain` assertions in `e2e/tests/production.spec.ts`.
