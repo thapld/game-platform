@@ -1,22 +1,35 @@
 import { X509Certificate } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import https from 'node:https';
 import tls from 'node:tls';
 import { expect, test, type Page } from '@playwright/test';
 import { sampleArchive } from '../support/wave.js';
 import { STUDIO_AGREEMENT_VERSION } from '@gp/db/studio-agreement';
 
-function inspectServerCert(port: number, servername: string, ca: string) {
+function extractGameDomain(gameHost: string) {
+  const dotIndex = gameHost.indexOf('.');
+  expect(dotIndex).toBeGreaterThan(0);
+  return gameHost.slice(dotIndex + 1);
+}
+
+function inspectServerCert(
+  port: number,
+  servername: string | undefined,
+  ca: string,
+  checkServerIdentity?: typeof tls.checkServerIdentity,
+) {
   return new Promise<{ fingerprint256: string; subjectaltname: string }>((resolve, reject) => {
     const socket = tls.connect({
       host: '127.0.0.1',
       port,
-      servername,
+      ...(servername ? { servername } : {}),
       ca,
       rejectUnauthorized: true,
+      ...(checkServerIdentity ? { checkServerIdentity } : {}),
     });
     const timer = setTimeout(() => {
       socket.destroy();
-      reject(new Error(`TLS handshake timed out for ${servername}`));
+      reject(new Error(`TLS handshake timed out for ${servername ?? 'SNI-less connection'}`));
     }, 10_000);
     socket.once('secureConnect', () => {
       clearTimeout(timer);
@@ -34,11 +47,45 @@ function inspectServerCert(port: number, servername: string, ca: string) {
   });
 }
 
-test('Caddy presents distinct per-host TLS certificates by SNI', async () => {
+function httpsGet(port: number, servername: string | undefined, hostHeader: string, path: string, ca: string) {
+  return new Promise<{ statusCode: number; body: string; fingerprint256: string }>((resolve, reject) => {
+    const req = https.request({
+      host: '127.0.0.1',
+      port,
+      path,
+      method: 'GET',
+      headers: { host: hostHeader },
+      ca,
+      rejectUnauthorized: true,
+      ...(servername ? { servername } : {}),
+      checkServerIdentity: () => undefined,
+    }, (res) => {
+      const fingerprint256 = (res.socket as tls.TLSSocket).getPeerCertificate().fingerprint256;
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => {
+        resolve({
+          statusCode: res.statusCode ?? 0,
+          body: Buffer.concat(chunks).toString('utf8'),
+          fingerprint256,
+        });
+      });
+    });
+    req.setTimeout(10_000, () => {
+      req.destroy(new Error(`HTTPS GET timed out for ${hostHeader}${path}`));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('Caddy presents distinct per-host TLS certificates by SNI and returns 404 for SNI-less/unknown hosts', async () => {
   const portalUrl = new URL(process.env.GP_SMOKE_ORIGIN!);
   const port = Number(portalUrl.port || 443);
   const portalHost = portalUrl.hostname;
   const gameHost = process.env.GP_SMOKE_GAME_HOST!;
+  const gameDomain = extractGameDomain(gameHost);
+  const gameWildcardSan = `DNS:*.${gameDomain}`;
   const portalPem = await readFile(process.env.GP_SMOKE_PORTAL_CERT!, 'utf8');
   const gamePem = await readFile(process.env.GP_SMOKE_GAME_CERT!, 'utf8');
   const expectedPortal = new X509Certificate(portalPem);
@@ -49,15 +96,37 @@ test('Caddy presents distinct per-host TLS certificates by SNI', async () => {
   const presentedPortal = await inspectServerCert(port, portalHost, portalPem);
   expect(presentedPortal.fingerprint256).toBe(expectedPortal.fingerprint256);
   expect(presentedPortal.subjectaltname).toContain(`DNS:${portalHost}`);
-  expect(presentedPortal.subjectaltname).not.toContain('DNS:*.games.local.test');
+  expect(presentedPortal.subjectaltname).not.toContain(gameWildcardSan);
 
   const presentedGame = await inspectServerCert(port, gameHost, gamePem);
   expect(presentedGame.fingerprint256).toBe(expectedGame.fingerprint256);
-  expect(presentedGame.subjectaltname).toContain('DNS:*.games.local.test');
+  expect(presentedGame.subjectaltname).toContain(gameWildcardSan);
   expect(presentedGame.subjectaltname).not.toContain(`DNS:${portalHost}`);
 
-  await expect(inspectServerCert(port, portalHost, gamePem)).rejects.toThrow();
-  await expect(inspectServerCert(port, gameHost, portalPem)).rejects.toThrow();
+  await expect(inspectServerCert(port, portalHost, gamePem)).rejects.toMatchObject({
+    code: 'DEPTH_ZERO_SELF_SIGNED_CERT',
+  });
+  await expect(inspectServerCert(port, gameHost, portalPem)).rejects.toMatchObject({
+    code: 'DEPTH_ZERO_SELF_SIGNED_CERT',
+  });
+
+  const sniLessCert = await inspectServerCert(port, undefined, portalPem, () => undefined);
+  expect(sniLessCert.fingerprint256).toBe(expectedPortal.fingerprint256);
+  await expect(inspectServerCert(port, undefined, gamePem, () => undefined)).rejects.toMatchObject({
+    code: 'DEPTH_ZERO_SELF_SIGNED_CERT',
+  });
+
+  for (const path of ['/', '/api/health']) {
+    const sniLessResponse = await httpsGet(port, undefined, '127.0.0.1', path, portalPem);
+    expect(sniLessResponse.fingerprint256).toBe(expectedPortal.fingerprint256);
+    expect(sniLessResponse.statusCode).toBe(404);
+    expect(sniLessResponse.body).toBe('');
+
+    const unknownResponse = await httpsGet(port, 'unknown.local.test', 'unknown.local.test', path, portalPem);
+    expect(unknownResponse.fingerprint256).toBe(expectedPortal.fingerprint256);
+    expect(unknownResponse.statusCode).toBe(404);
+    expect(unknownResponse.body).toBe('');
+  }
 });
 
 async function api<T>(page: Page, path: string, payload?: object) {
@@ -78,6 +147,7 @@ test('production portal starts fixture-free, receives a large build through Cadd
   const origin = process.env.GP_SMOKE_ORIGIN!;
   const port = new URL(origin).port;
   const gameHost = process.env.GP_SMOKE_GAME_HOST!;
+  const gameDomain = extractGameDomain(gameHost);
   const gameOrigin = `https://${gameHost}${port ? `:${port}` : ''}`;
   const mailpit = process.env.GP_SMOKE_MAILPIT!;
   const email = `studio-${crypto.randomUUID()}@example.test`;
@@ -153,7 +223,7 @@ test('production portal starts fixture-free, receives a large build through Cadd
     await api(page, `/api/studio/builds/${buildId}/submit`, {});
 
     const preview = await api<{ url: string }>(admin, `/api/qa/builds/${buildId}/preview`);
-    expect(new URL(preview.url).hostname).toBe(`g-qa-${buildId}.games.local.test`);
+    expect(new URL(preview.url).hostname).toBe(`g-qa-${buildId}.${gameDomain}`);
     for (const event of ['init', 'loadingStop', 'gameplayStart'] as const) {
       await api(admin, `/api/qa/builds/${buildId}/runtime`, { event });
     }
