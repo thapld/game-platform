@@ -26,21 +26,34 @@ root=/opt/gp
 for source in "$env_file" "$portal_cert" "$portal_key" "$game_cert" "$game_key" "$ssh_key"; do
   [ -s "$source" ] || { echo 'A required bootstrap file is missing or empty' >&2; exit 1; }
 done
+command -v openssl >/dev/null 2>&1 || { echo 'openssl is required to validate TLS certificates' >&2; exit 1; }
 
 read_env_value() {
-  local file=$1 key=$2 line value=''
+  local file=$1 key=$2 line raw_rhs='' found=0
+  local re_export='^export[[:space:]]+(.*)$'
+  local re_assign="^${key}[[:space:]]*=(.*)$"
+  local re_sq="^'([^']*)'([[:space:]]*(#.*)?)?$"
+  local re_dq='^"([^"]*)"([[:space:]]*(#.*)?)?$'
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
-    case "$line" in
-      "${key}="*) value=${line#*=} ;;
-    esac
+    line=${line#"${line%%[![:space:]]*}"}
+    if [[ $line =~ $re_export ]]; then
+      line=${BASH_REMATCH[1]}
+      line=${line#"${line%%[![:space:]]*}"}
+    fi
+    if [[ $line =~ $re_assign ]]; then
+      raw_rhs=${BASH_REMATCH[1]}
+      found=1
+    fi
   done < "$file"
-  if [[ $value =~ ^\'([^\']*)\'[[:space:]]*$ ]]; then
+  [ "$found" = 1 ] || return 0
+  local trimmed_rhs=${raw_rhs#"${raw_rhs%%[![:space:]]*}"} value=''
+  if [[ $trimmed_rhs =~ $re_sq ]]; then
     value=${BASH_REMATCH[1]}
-  elif [[ $value =~ ^\"([^\"]*)\"[[:space:]]*$ ]]; then
+  elif [[ $trimmed_rhs =~ $re_dq ]]; then
     value=${BASH_REMATCH[1]}
   else
-    value=${value%%[[:space:]]#*}
+    value=${raw_rhs%%[[:space:]]#*}
     value=${value#"${value%%[![:space:]]*}"}
     value=${value%"${value##*[![:space:]]}"}
   fi
@@ -74,14 +87,24 @@ cert_dns_sans() {
 
 validate_cert_pair() {
   local label=$1 cert=$2 key=$3 mode=$4 host=$5
+  if ! openssl x509 -in "$cert" -noout </dev/null >/dev/null 2>&1; then
+    echo "$label certificate is invalid" >&2
+    exit 1
+  fi
   if ! openssl x509 -in "$cert" -noout -checkend 0 </dev/null >/dev/null 2>&1; then
-    echo "$label certificate is invalid or expired" >&2
+    echo "$label certificate is expired" >&2
     exit 1
   fi
   local cert_public key_public
-  cert_public=$(openssl x509 -in "$cert" -noout -pubkey </dev/null 2>/dev/null || true)
-  key_public=$(openssl pkey -in "$key" -pubout </dev/null 2>/dev/null || true)
-  if [ -z "$cert_public" ] || [ "$cert_public" != "$key_public" ]; then
+  if ! cert_public=$(openssl x509 -in "$cert" -noout -pubkey </dev/null 2>/dev/null) || [ -z "$cert_public" ]; then
+    echo "Failed to extract public key from $label certificate" >&2
+    exit 1
+  fi
+  if ! key_public=$(openssl pkey -in "$key" -pubout </dev/null 2>/dev/null) || [ -z "$key_public" ]; then
+    echo "$label private key is invalid" >&2
+    exit 1
+  fi
+  if [ "$cert_public" != "$key_public" ]; then
     echo "$label certificate and key do not match" >&2
     exit 1
   fi

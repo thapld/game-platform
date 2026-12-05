@@ -39,11 +39,44 @@ export GP_ENV_FILE=$root/.env.production
 if [ "${GP_DEPLOY_MODE:-production}" != local ]; then
   export GP_TLS_DIR=$root/certs CADDY_PORT=2443 CADDY_BIND=0.0.0.0
 fi
+read_env_value() {
+  local file=$1 key=$2 line raw_rhs='' found=0
+  local re_export='^export[[:space:]]+(.*)$'
+  local re_assign="^${key}[[:space:]]*=(.*)$"
+  local re_sq="^'([^']*)'([[:space:]]*(#.*)?)?$"
+  local re_dq='^"([^"]*)"([[:space:]]*(#.*)?)?$'
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    line=${line#"${line%%[![:space:]]*}"}
+    if [[ $line =~ $re_export ]]; then
+      line=${BASH_REMATCH[1]}
+      line=${line#"${line%%[![:space:]]*}"}
+    fi
+    if [[ $line =~ $re_assign ]]; then
+      raw_rhs=${BASH_REMATCH[1]}
+      found=1
+    fi
+  done < "$file"
+  [ "$found" = 1 ] || return 0
+  local trimmed_rhs=${raw_rhs#"${raw_rhs%%[![:space:]]*}"} value=''
+  if [[ $trimmed_rhs =~ $re_sq ]]; then
+    value=${BASH_REMATCH[1]}
+  elif [[ $trimmed_rhs =~ $re_dq ]]; then
+    value=${BASH_REMATCH[1]}
+  else
+    value=${raw_rhs%%[[:space:]]#*}
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+  fi
+  printf '%s' "$value"
+}
+
 [ -r "$GP_ENV_FILE" ] || { echo "Missing deployment environment file" >&2; exit 1; }
 tls_dir=${GP_TLS_DIR:-}
 if [ -z "$tls_dir" ]; then
-  tls_dir=$(awk '/^GP_TLS_DIR=/{v=substr($0, index($0,"=")+1)} END{gsub(/^['\''"]|['\''"]$/, "", v); print v}' "$GP_ENV_FILE")
+  tls_dir=$(read_env_value "$GP_ENV_FILE" GP_TLS_DIR)
 fi
+[ -n "$tls_dir" ] || { echo "Missing GP_TLS_DIR in deployment environment" >&2; exit 1; }
 for tls_file in portal.pem portal-key.pem game.pem game-key.pem; do
   [ -r "$tls_dir/$tls_file" ] || { echo "Missing TLS file: $tls_file" >&2; exit 1; }
 done
@@ -77,7 +110,7 @@ dump_unhealthy_logs() {
     if [ "$state" != running ] || { [ -n "$health_status" ] && [ "$health_status" != healthy ]; }; then
       matched=1
       printf '=== Logs for %s (state=%s health=%s) ===\n' "$svc" "$state" "${health_status:-none}" >&2
-      compose "$sha" logs --no-color --tail 40 "$svc" >&2 || true
+      compose "$sha" logs --no-color --tail 40 "$svc" </dev/null >&2 || true
     fi
   done <<< "$ps_out"
   if [ "$matched" -eq 0 ]; then

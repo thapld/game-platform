@@ -1,10 +1,13 @@
 /* global console */
+import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { generateKeyPairSync, randomBytes, X509Certificate } from 'node:crypto';
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import https from 'node:https';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import process from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const releaseRun = process.argv[2] === '--release';
 const performanceRun = process.argv[2] === '--perf';
@@ -37,6 +40,29 @@ function run(executable, args, { capture = false, env = process.env, tolerate = 
     throw new Error(`${executable} ${args[0] ?? ''} failed (${result.status ?? result.error?.code ?? result.signal})`);
   }
   return capture ? result.stdout?.trim() : result.status;
+}
+
+function runWithOutput(executable, args, { env = process.env } = {}) {
+  const result = spawnSync(executable, args, {
+    env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
+  });
+  return {
+    status: result.status,
+    signal: result.signal,
+    error: result.error,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  };
+}
+
+function assertRejected(label, result, { status = 1, stderr }) {
+  if (result.error || result.signal !== null || result.status !== status || !result.stderr.includes(stderr)) {
+    throw new Error(
+      `Expected ${label} to exit ${status} with stderr including ${JSON.stringify(stderr)}; ` +
+      `got status=${String(result.status)} signal=${String(result.signal)} error=${String(result.error)} ` +
+      `stdout=${JSON.stringify(result.stdout)} stderr=${JSON.stringify(result.stderr)}`,
+    );
+  }
 }
 
 function generateSelfSignedCert(commonName, san, keyOut, certOut) {
@@ -81,26 +107,230 @@ async function verifyBootstrapValidation(envPath) {
   run('ssh-keygen', ['-t', 'ed25519', '-N', '', '-q', '-f', sshKeyBase]);
   const sshPub = `${sshKeyBase}.pub`;
 
-  run('bash', ['infra/bootstrap-vps.sh', '--validate-only', envPath, portalCert, portalKey, gameCert, gameKey, sshPub]);
+  const expectedValidation = `Validated bootstrap inputs for ${portalHost} and *.${gameDomain}.`;
+  const positive = runWithOutput('bash', ['infra/bootstrap-vps.sh', '--validate-only', envPath, portalCert, portalKey, gameCert, gameKey, sshPub]);
+  if (positive.error || positive.signal !== null || positive.status !== 0 || !positive.stdout.includes(expectedValidation)) {
+    throw new Error(`Expected bootstrap-vps.sh positive validation to succeed; got status=${String(positive.status)} stdout=${JSON.stringify(positive.stdout)} stderr=${JSON.stringify(positive.stderr)}`);
+  }
 
-  const expectRejected = (label, args) => {
-    const status = run('bash', ['infra/bootstrap-vps.sh', '--validate-only', ...args], { tolerate: true });
-    if (status === 0) throw new Error(`bootstrap-vps.sh unexpectedly accepted ${label}`);
+  const composeEnvQuoted = join(checkDir, 'compose-quoted.env');
+  await writeFile(composeEnvQuoted, `  export PORTAL_HOST='${portalHost}' # prod portal\n  GAME_DOMAIN = "${gameDomain}" # wildcard\n`, { mode: 0o600 });
+  const quotedPositive = runWithOutput('bash', ['infra/bootstrap-vps.sh', '--validate-only', composeEnvQuoted, portalCert, portalKey, gameCert, gameKey, sshPub]);
+  if (quotedPositive.error || quotedPositive.signal !== null || quotedPositive.status !== 0 || !quotedPositive.stdout.includes(expectedValidation)) {
+    throw new Error(`Expected bootstrap-vps.sh Compose quoted env to succeed; got status=${String(quotedPositive.status)} stdout=${JSON.stringify(quotedPositive.stdout)} stderr=${JSON.stringify(quotedPositive.stderr)}`);
+  }
+
+  const composeEnvUnquoted = join(checkDir, 'compose-unquoted.env');
+  await writeFile(composeEnvUnquoted, `PORTAL_HOST=${portalHost} # unquoted comment\r\nexport GAME_DOMAIN = ${gameDomain} # unquoted\r\n`, { mode: 0o600 });
+  const unquotedPositive = runWithOutput('bash', ['infra/bootstrap-vps.sh', '--validate-only', composeEnvUnquoted, portalCert, portalKey, gameCert, gameKey, sshPub]);
+  if (unquotedPositive.error || unquotedPositive.signal !== null || unquotedPositive.status !== 0 || !unquotedPositive.stdout.includes(expectedValidation)) {
+    throw new Error(`Expected bootstrap-vps.sh Compose unquoted env to succeed; got status=${String(unquotedPositive.status)} stdout=${JSON.stringify(unquotedPositive.stdout)} stderr=${JSON.stringify(unquotedPositive.stderr)}`);
+  }
+
+  const expectRejected = (label, args, stderr, options) => {
+    const result = runWithOutput(options?.executable ?? 'bash', ['infra/bootstrap-vps.sh', '--validate-only', ...args], options);
+    assertRejected(label, result, { status: 1, stderr });
   };
-  expectRejected('swapped portal/game certs', [envPath, gameCert, gameKey, portalCert, portalKey, sshPub]);
-  expectRejected('mismatched portal key', [envPath, portalCert, gameKey, gameCert, gameKey, sshPub]);
-  expectRejected('mismatched game key', [envPath, portalCert, portalKey, gameCert, portalKey, sshPub]);
+  expectRejected('swapped portal/game certs', [envPath, gameCert, gameKey, portalCert, portalKey, sshPub], `Portal certificate SANs do not cover ${portalHost}`);
+  expectRejected('mismatched portal key', [envPath, portalCert, gameKey, gameCert, gameKey, sshPub], 'Portal certificate and key do not match');
+  expectRejected('mismatched game key', [envPath, portalCert, portalKey, gameCert, portalKey, sshPub], 'Game certificate and key do not match');
 
   const nonWildcardCert = join(checkDir, 'single-game.pem');
   const nonWildcardKey = join(checkDir, 'single-game-key.pem');
   generateSelfSignedCert(gameHost, `DNS:${gameHost}`, nonWildcardKey, nonWildcardCert);
-  expectRejected('non-wildcard game cert', [envPath, portalCert, portalKey, nonWildcardCert, nonWildcardKey, sshPub]);
+  expectRejected('non-wildcard game cert', [envPath, portalCert, portalKey, nonWildcardCert, nonWildcardKey, sshPub], `Game certificate SANs do not cover *.${gameDomain}`);
 
   const expiredCert = join(checkDir, 'expired-portal.pem');
   const expiredKey = join(checkDir, 'expired-portal-key.pem');
   await generateExpiredCert(checkDir, portalHost, `DNS:${portalHost}`, expiredKey, expiredCert);
-  expectRejected('expired portal cert', [envPath, expiredCert, expiredKey, gameCert, gameKey, sshPub]);
-  console.log('Verified bootstrap-vps.sh per-host TLS validation (positive and negative cases)');
+  expectRejected('expired portal cert', [envPath, expiredCert, expiredKey, gameCert, gameKey, sshPub], 'Portal certificate is expired');
+
+  const corruptCert = join(checkDir, 'corrupt-portal.pem');
+  await writeFile(corruptCert, 'not-a-pem-certificate\n', { mode: 0o600 });
+  expectRejected('corrupt portal cert', [envPath, corruptCert, portalKey, gameCert, gameKey, sshPub], 'Portal certificate is invalid');
+
+  const corruptKey = join(checkDir, 'corrupt-portal-key.pem');
+  await writeFile(corruptKey, 'not-a-pem-key\n', { mode: 0o600 });
+  expectRejected('corrupt portal key', [envPath, portalCert, corruptKey, gameCert, gameKey, sshPub], 'Portal private key is invalid');
+
+  expectRejected('missing openssl', [envPath, portalCert, portalKey, gameCert, gameKey, sshPub], 'openssl is required to validate TLS certificates', {
+    executable: '/bin/bash',
+    env: { PATH: '/nonexistent' },
+  });
+
+  const emptyCommentEnv = join(checkDir, 'empty-comment.env');
+  await writeFile(emptyCommentEnv, `PORTAL_HOST= # comment\nGAME_DOMAIN=${gameDomain}\n`, { mode: 0o600 });
+  expectRejected('empty-via-comment PORTAL_HOST', [emptyCommentEnv, portalCert, portalKey, gameCert, gameKey, sshPub], 'PORTAL_HOST is missing or invalid in env file');
+
+  console.log('Verified bootstrap-vps.sh per-host TLS validation (positive, Compose env, and 9 negative cases)');
+}
+
+async function verifyDeployPreflight() {
+  const preflightRoot = join(directory, 'deploy-preflight');
+  const preflightEnv = join(preflightRoot, '.env.production');
+  const dummyOverride = join(preflightRoot, 'override.yml');
+  const preflightSha = '0'.repeat(40);
+  await mkdir(preflightRoot, { recursive: true, mode: 0o700 });
+  await writeFile(dummyOverride, 'services: {}\n', { mode: 0o600 });
+
+  const baseEnv = { ...process.env };
+  delete baseEnv.GP_TLS_DIR;
+  const deployEnv = {
+    ...baseEnv,
+    GP_DEPLOY_MODE: 'local',
+    GP_DEPLOY_ROOT: preflightRoot,
+    GP_DEPLOY_PROJECT: 'gp-smoke-00000000',
+    GP_DEPLOY_ORIGIN: `https://${portalHost}:${port}`,
+    GP_DEPLOY_CERT: portalCert,
+    GP_DEPLOY_OVERRIDE: dummyOverride,
+  };
+
+  const assertLockCleaned = async (label) => {
+    const lockExists = await access(join(preflightRoot, '.deploy-lock')).then(() => true, () => false);
+    if (lockExists) throw new Error(`Expected .deploy-lock to be cleaned up after ${label}`);
+  };
+
+  const tlsFiles = ['portal.pem', 'portal-key.pem', 'game.pem', 'game-key.pem'];
+  for (const missingFile of tlsFiles) {
+    const partialTlsDir = join(preflightRoot, `missing-${missingFile}`);
+    await mkdir(partialTlsDir, { recursive: true, mode: 0o700 });
+    for (const file of tlsFiles) {
+      if (file !== missingFile) {
+        await copyFile(join(tlsDir, file), join(partialTlsDir, file));
+      }
+    }
+    await writeFile(preflightEnv, `GP_TLS_DIR='${partialTlsDir}'\n`, { mode: 0o600 });
+    const result = runWithOutput('bash', ['infra/deploy.sh', preflightSha], { env: deployEnv });
+    assertRejected(`deploy preflight missing ${missingFile}`, result, { status: 1, stderr: `Missing TLS file: ${missingFile}` });
+    await assertLockCleaned(`missing ${missingFile}`);
+  }
+
+  await writeFile(preflightEnv, `PORTAL_HOST='${portalHost}'\n`, { mode: 0o600 });
+  const missingTlsDirResult = runWithOutput('bash', ['infra/deploy.sh', preflightSha], { env: deployEnv });
+  assertRejected('deploy preflight missing GP_TLS_DIR', missingTlsDirResult, { status: 1, stderr: 'Missing GP_TLS_DIR in deployment environment' });
+  await assertLockCleaned('missing GP_TLS_DIR');
+
+  const composeForms = [
+    ['single-quoted export', `export GP_TLS_DIR='${tlsDir}' # certs\n`],
+    ['double-quoted spaced', `  GP_TLS_DIR = "${tlsDir}" # double-quoted\n`],
+    ['unquoted CRLF', `GP_TLS_DIR=${tlsDir} # unquoted\r\n`],
+  ];
+  for (const [label, content] of composeForms) {
+    await writeFile(preflightEnv, content, { mode: 0o600 });
+    const result = runWithOutput('bash', ['infra/deploy.sh', preflightSha], { env: deployEnv });
+    assertRejected(`deploy preflight ${label}`, result, { status: 1, stderr: 'Release bundle is incomplete' });
+    await assertLockCleaned(label);
+  }
+  console.log('Verified deploy.sh TLS pre-flight, Compose env parsing, and lock cleanup');
+}
+
+function httpsGuardRequest({ port: targetPort, servername, hostHeader, path, ca, headers = {} }) {
+  return new Promise((resolvePromise, reject) => {
+    const req = https.request({
+      host: '127.0.0.1',
+      port: targetPort,
+      path,
+      method: 'GET',
+      headers: { host: hostHeader, ...headers },
+      ca,
+      rejectUnauthorized: true,
+      ...(servername ? { servername } : {}),
+      checkServerIdentity: () => undefined,
+    }, (res) => {
+      const fingerprint256 = res.socket.getPeerCertificate().fingerprint256;
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        resolvePromise({
+          statusCode: res.statusCode ?? 0,
+          body: Buffer.concat(chunks).toString('utf8'),
+          fingerprint256,
+        });
+      });
+    });
+    req.setTimeout(5_000, () => {
+      req.destroy(new Error(`HTTPS request timed out for ${hostHeader}${path}`));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function verifyCaddyGuard() {
+  const guardContainer = `${project}-guard`;
+  const [portalPem, gamePem] = await Promise.all([readFile(portalCert, 'utf8'), readFile(gameCert, 'utf8')]);
+  const expectedPortalFingerprint = new X509Certificate(portalPem).fingerprint256;
+
+  run('docker', [
+    'run', '-d', '--name', guardContainer,
+    '-p', '127.0.0.1::2443',
+    '-v', `${resolve('infra/Caddyfile')}:/etc/caddy/Caddyfile:ro`,
+    '-v', `${tlsDir}:/run/gp-tls:ro`,
+    '-e', `PORTAL_HOST=${portalHost}`,
+    '-e', `GAME_DOMAIN=${gameDomain}`,
+    '-e', 'CADDY_ALLOWED_IPS=203.0.113.0/24',
+    '-e', 'CADDY_TRUSTED_PROXIES=203.0.113.0/24',
+    'caddy:2.10-alpine',
+  ], { capture: true });
+
+  try {
+    const portMapping = run('docker', ['port', guardContainer, '2443/tcp'], { capture: true });
+    const match = portMapping.match(/:(\d+)$/m);
+    if (!match) throw new Error(`Could not determine mapped port for ${guardContainer}: ${portMapping}`);
+    const guardPort = Number(match[1]);
+
+    const deadline = Date.now() + 15_000;
+    let ready = false;
+    while (Date.now() < deadline) {
+      try {
+        const probe = await httpsGuardRequest({ port: guardPort, servername: portalHost, hostHeader: portalHost, path: '/', ca: portalPem });
+        if (probe.statusCode === 403) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // Wait for Caddy TLS listener to come up.
+      }
+      await delay(250);
+    }
+    if (!ready) throw new Error(`Ephemeral Caddy guard container did not become ready within 15s on port ${guardPort}`);
+
+    const checks = [
+      { label: 'portal /', servername: portalHost, hostHeader: portalHost, path: '/', ca: portalPem },
+      { label: 'portal /api/health', servername: portalHost, hostHeader: portalHost, path: '/api/health', ca: portalPem },
+      { label: 'portal / with spoofed CF-Connecting-IP', servername: portalHost, hostHeader: portalHost, path: '/', ca: portalPem, headers: { 'CF-Connecting-IP': '203.0.113.5' } },
+      { label: 'portal /api/health with spoofed CF-Connecting-IP', servername: portalHost, hostHeader: portalHost, path: '/api/health', ca: portalPem, headers: { 'CF-Connecting-IP': '203.0.113.5' } },
+      { label: 'game / with spoofed CF-Connecting-IP', servername: gameHost, hostHeader: gameHost, path: '/', ca: gamePem, headers: { 'CF-Connecting-IP': '203.0.113.5' } },
+      { label: 'unknown host /', servername: 'unknown.local.test', hostHeader: 'unknown.local.test', path: '/', ca: portalPem, expectFingerprint: expectedPortalFingerprint },
+      { label: 'SNI-less /', servername: undefined, hostHeader: '127.0.0.1', path: '/', ca: portalPem, expectFingerprint: expectedPortalFingerprint },
+    ];
+    for (const check of checks) {
+      const res = await httpsGuardRequest({
+        port: guardPort,
+        servername: check.servername,
+        hostHeader: check.hostHeader,
+        path: check.path,
+        ca: check.ca,
+        headers: check.headers,
+      });
+      if (res.statusCode !== 403) {
+        throw new Error(`Expected Caddy guard 403 for ${check.label}, got ${res.statusCode}`);
+      }
+      if (check.expectFingerprint && res.fingerprint256 !== check.expectFingerprint) {
+        throw new Error(`Expected portal fallback cert fingerprint for ${check.label}, got ${res.fingerprint256}`);
+      }
+    }
+
+    const healthResult = runWithOutput('docker', [
+      'exec', guardContainer, 'wget', '--no-check-certificate', '-q', '-S', '-O', '/dev/null', 'https://127.0.0.1:2443/__caddy_health',
+    ]);
+    if (healthResult.error || healthResult.status !== 0 || !healthResult.stderr.includes('200 OK')) {
+      throw new Error(`Expected loopback /__caddy_health to return 200 OK, got status=${String(healthResult.status)} stderr=${JSON.stringify(healthResult.stderr)}`);
+    }
+    console.log('Verified Caddy gp_guard 403 allowlist, spoofed CF-Connecting-IP rejection, and loopback /__caddy_health 200');
+  } finally {
+    run('docker', ['rm', '-f', guardContainer], { tolerate: true, capture: true });
+  }
 }
 
 function verifyProdComposeSecurityOpt(envPath) {
@@ -240,6 +470,8 @@ try {
   };
   await writeFile(envFile, Object.entries(values).map(([key, value]) => `${key}='${value}'`).join('\n') + '\n', { mode: 0o600 });
   await verifyBootstrapValidation(envFile);
+  await verifyDeployPreflight();
+  await verifyCaddyGuard();
   verifyProdComposeSecurityOpt(envFile);
   await verifyNoProdFixtureSeeding(envFile);
   await writeFile(override, `services:
@@ -264,27 +496,75 @@ try {
     const initial = '1'.repeat(40);
     const failed = '2'.repeat(40);
     const replacement = '3'.repeat(40);
+    const unhealthy = '4'.repeat(40);
     const deployEnv = { ...process.env, GP_DEPLOY_MODE: 'local', GP_DEPLOY_ROOT: directory, GP_DEPLOY_PROJECT: project,
       GP_DEPLOY_ORIGIN: origin, GP_DEPLOY_CERT: portalCert, GP_DEPLOY_OVERRIDE: override };
     const proxy = await readFile('infra/Caddyfile', 'utf8');
     const failedProxy = proxy.replace('respond @blocked 403', 'respond @blocked 403\n\trespond /api/health 503');
     if (failedProxy === proxy) throw new Error('Release smoke could not inject failing health route into Caddyfile');
-    for (const sha of [initial, failed, replacement]) {
+    const composeTemplate = await readFile('infra/docker-compose.prod.yml', 'utf8');
+    const unhealthyCompose = composeTemplate
+      .replace(
+        'command: ["./node_modules/.bin/tsx", "src/runner.ts"]',
+        'restart: "no"\n    command: ["sh", "-c", "echo diag-marker-worker >&2; exit 1"]',
+      )
+      .replace(
+        'command: ["./node_modules/.bin/tsx", "src/main.ts"]',
+        'restart: "no"\n    command: ["sh", "-c", "echo diag-marker-game-edge >&2; exit 1"]',
+      );
+    if (
+      unhealthyCompose === composeTemplate
+      || !unhealthyCompose.includes('diag-marker-worker')
+      || !unhealthyCompose.includes('diag-marker-game-edge')
+    ) {
+      throw new Error('Release smoke could not inject unhealthy worker and game-edge commands into docker-compose.prod.yml');
+    }
+    for (const sha of [initial, failed, replacement, unhealthy]) {
       const release = join(directory, 'releases', sha);
       await mkdir(release, { recursive: true });
-      await copyFile('infra/docker-compose.prod.yml', join(release, 'docker-compose.prod.yml'));
+      await writeFile(join(release, 'docker-compose.prod.yml'), sha === unhealthy ? unhealthyCompose : composeTemplate);
       await writeFile(join(release, 'Caddyfile'), sha === failed ? failedProxy : proxy);
       run('docker', ['tag', web, `gp-release-web:sha-${sha}`]);
       run('docker', ['tag', server, `gp-release-server:sha-${sha}`]);
     }
+    const secretsToCheck = [postgresPassword, values.BETTER_AUTH_SECRET, values.GAME_PREVIEW_SECRET, values.S3_SECRET_ACCESS_KEY];
+    const assertNoSecretLeak = (label, text) => {
+      for (const secret of secretsToCheck) {
+        if (text.includes(secret)) {
+          throw new Error(`Secret value leaked in ${label} output`);
+        }
+      }
+    };
     compose(['up', '-d', 'mailpit']);
     run('bash', ['infra/deploy.sh', initial], { env: deployEnv });
-    const failedStatus = run('bash', ['infra/deploy.sh', failed], { env: deployEnv, tolerate: true });
+    const failedResult = runWithOutput('bash', ['infra/deploy.sh', failed], { env: deployEnv });
     const releaseState = async () => (await readFile(join(directory, 'release-state'), 'utf8')).trim();
-    if (failedStatus !== 1 || await releaseState() !== initial) {
+    assertRejected(`failed release ${failed}`, failedResult, { status: 1, stderr: `Release ${failed} failed.` });
+    if (await releaseState() !== initial) {
       throw new Error('Release smoke failed to retain the first release');
     }
-    console.log('Release smoke verified first deployment and automatic rollback');
+    if (!/\bcaddy\b/.test(failedResult.stderr) || !/\bapi\b/.test(failedResult.stderr)) {
+      throw new Error(`Expected failed release stderr to include ps -a service lines for caddy and api; got: ${failedResult.stderr}`);
+    }
+    if (failedResult.stderr.trim().length < 80) {
+      throw new Error(`Expected bounded container log output in failed release stderr; got: ${failedResult.stderr}`);
+    }
+    assertNoSecretLeak('failed release', failedResult.stderr);
+    console.log('Release smoke verified first deployment, matched=0 diagnostics, and automatic rollback');
+
+    const unhealthyResult = runWithOutput('bash', ['infra/deploy.sh', unhealthy], { env: deployEnv });
+    assertRejected(`unhealthy release ${unhealthy}`, unhealthyResult, { status: 1, stderr: `Release ${unhealthy} failed.` });
+    if (await releaseState() !== initial) {
+      throw new Error('Release smoke failed to retain initial release after unhealthy release');
+    }
+    for (const expectedMarker of ['=== Logs for worker (state=', '=== Logs for game-edge (state=', 'diag-marker-worker', 'diag-marker-game-edge']) {
+      if (!unhealthyResult.stderr.includes(expectedMarker)) {
+        throw new Error(`Expected unhealthy release stderr to include ${JSON.stringify(expectedMarker)}; got:\n${unhealthyResult.stderr}`);
+      }
+    }
+    assertNoSecretLeak('unhealthy release', unhealthyResult.stderr);
+    console.log('Release smoke verified multi-service unhealthy diagnostics (</dev/null loop) and automatic rollback');
+
     run('bash', ['infra/deploy.sh', replacement], { env: deployEnv });
     if (await releaseState() !== `${replacement}\n${initial}`) throw new Error('Release smoke did not activate the replacement');
     run('bash', ['infra/deploy.sh', '--rollback', replacement], { env: deployEnv });
