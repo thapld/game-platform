@@ -120,6 +120,8 @@ export function createStatsWorker({ db, redisUrl, queuePrefix, synthetic }: Stat
           .orderBy(users.id).for('update');
         const ids = candidates.map(({ id }) => id);
         if (ids.length) {
+          // Canonical D29/D39 lock order: acquire ROW EXCLUSIVE on users before deleting from events.
+          await tx.execute(sql`LOCK TABLE ${users} IN ROW EXCLUSIVE MODE`);
           await tx.delete(events).where(inArray(events.userId, ids));
           await tx.delete(gameReports).where(inArray(gameReports.userId, ids));
           await tx.delete(users).where(inArray(users.id, ids));

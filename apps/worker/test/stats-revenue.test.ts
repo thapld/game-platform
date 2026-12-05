@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { connectDatabase, databaseUrl } from '@gp/db';
 import { users } from '@gp/db/auth';
-import { categories, games } from '@gp/db/catalog';
+import { categories, gameReports, games } from '@gp/db/catalog';
 import {
-  dailyGameStats, events, revenueAllocations, revenueImports,
+  dailyGameStats, dropEventsPartition, ensureEventsPartition, events, revenueAllocations, revenueImports,
 } from '@gp/db/events';
 import { studios } from '@gp/db/studio';
 import { Queue } from 'bullmq';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { allocateRevenue, createRevenueWorker } from '../src/revenue/allocate.js';
 import { aggregateDailyStats, createStatsWorker } from '../src/stats/aggregate.js';
 
@@ -349,6 +349,152 @@ test('catalog trends weight recent plays and assign hot and new badges', async (
       tx.rollback();
     }), TransactionRollbackError);
   } finally {
+    await close();
+  }
+});
+
+test('purge-accounts does not deadlock (40P01) with concurrent ensureEventsPartition', async () => {
+  const token = randomUUID().slice(0, 12);
+  const prefix = `gp-purge-ddl-${token}`;
+  const expiredUserId = `p-user-${token}`;
+  const studioId = `p-studio-${token}`;
+  const categoryId = `p-cat-${token}`;
+  const gameId = `p-game-${token}`;
+  const reportId = `p-report-${token}`;
+  const eventId = randomUUID();
+  const eventDate = '2026-06-10';
+  const dayOffset = parseInt(token.slice(0, 4), 16) % 3650;
+  const futureDate = new Date(Date.UTC(2095, 0, 1 + dayOffset)).toISOString().slice(0, 10);
+
+  const { db, close } = connectDatabase(dbUrl);
+  const runtime = createStatsWorker({ db, redisUrl, queuePrefix: prefix });
+  const queue = new Queue('daily-stats', { prefix, connection: { url: redisUrl, maxRetriesPerRequest: 1 } });
+
+  let releaseBlocker!: () => void;
+  const blockerReleased = new Promise<void>((resolve) => {
+    releaseBlocker = resolve;
+  });
+  let blockerReady!: () => void;
+  const blockerLocked = new Promise<void>((resolve) => {
+    blockerReady = resolve;
+  });
+  let blockerTx: Promise<void> | undefined;
+
+  try {
+    await runtime.worker.waitUntilReady();
+    await queue.waitUntilReady();
+    await dropEventsPartition(db, futureDate);
+    await ensureEventsPartition(db, eventDate);
+
+    await db.insert(users).values({
+      id: expiredUserId,
+      name: 'Expired',
+      username: expiredUserId,
+      email: `${expiredUserId}@example.test`,
+      deletedAt: new Date(Date.now() - 31 * 86_400_000),
+    });
+    await db.insert(studios).values({ id: studioId, name: 'Purge Studio', refCode: `ref-${token}`, status: 'approved' });
+    await db.insert(categories).values({ id: categoryId, name: { en: 'Puzzle', vi: 'Puzzle' } });
+    await db.insert(games).values({
+      id: gameId,
+      slug: gameId,
+      categoryId,
+      studioId,
+      studioName: 'Purge Studio',
+      title: { en: 'Purge Game', vi: 'Purge Game' },
+      description: { en: 'D', vi: 'D' },
+      coverUrl: '',
+    });
+    await db.insert(events).values({
+      id: eventId,
+      gameId,
+      userId: expiredUserId,
+      sessionId: `s-${token}`,
+      eventType: 'gameplayStart',
+      trafficSource: 'portal',
+      occurredAt: new Date(`${eventDate}T12:00:00.000Z`),
+      eventDate,
+    });
+    await db.insert(gameReports).values({
+      id: reportId,
+      gameId,
+      userId: expiredUserId,
+      detail: 'purge concurrency test',
+    });
+
+    // Hold a row lock on the expired user's game_reports row so purge-accounts pauses
+    // deterministically right after `DELETE FROM events` and before `DELETE FROM users`.
+    blockerTx = db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM ${gameReports} WHERE id = ${reportId} FOR UPDATE`);
+      blockerReady();
+      await blockerReleased;
+    });
+    await blockerLocked;
+
+    const workerDone = new Promise<void>((resolve, reject) => {
+      runtime.worker.once('completed', () => resolve());
+      runtime.worker.once('failed', (_job, error) => reject(error));
+    });
+    await queue.add('purge-accounts', {});
+
+    // Wait until purge-accounts holds RowExclusiveLock on events and is blocked on game_reports.
+    let pausedAfterEventsDelete = false;
+    for (let i = 0; i < 100; i += 1) {
+      const rows = (await db.execute(sql`
+        SELECT 1
+        FROM pg_locks l_ev
+        JOIN pg_locks l_gr ON l_gr.pid = l_ev.pid
+        JOIN pg_locks l_wait ON l_wait.pid = l_ev.pid
+        WHERE l_ev.relation = 'events'::regclass
+          AND l_ev.mode = 'RowExclusiveLock'
+          AND l_ev.granted = true
+          AND l_gr.relation = 'game_reports'::regclass
+          AND l_gr.mode = 'RowExclusiveLock'
+          AND l_gr.granted = true
+          AND l_wait.granted = false
+        LIMIT 1
+      `)) as Array<unknown>;
+      if (rows.length > 0) {
+        pausedAfterEventsDelete = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(pausedAfterEventsDelete, true, 'purge-accounts did not pause on game_reports after deleting events');
+
+    // Start ensureEventsPartition for a fresh partition while purge-accounts is paused.
+    const ensurePromise = ensureEventsPartition(db, futureDate);
+    for (let i = 0; i < 50; i += 1) {
+      const waiting = (await db.execute(sql`
+        SELECT 1
+        FROM pg_locks
+        WHERE relation IN ('users'::regclass, 'events'::regclass)
+          AND granted = false
+        LIMIT 1
+      `)) as Array<unknown>;
+      if (waiting.length > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    releaseBlocker();
+    await blockerTx;
+    await Promise.all([workerDone, ensurePromise]);
+
+    const remainingUsers = await db.select({ id: users.id }).from(users).where(eq(users.id, expiredUserId));
+    assert.equal(remainingUsers.length, 0);
+  } finally {
+    releaseBlocker();
+    await blockerTx?.catch(() => {});
+    await runtime.worker.close();
+    await queue.obliterate({ force: true }).catch(() => {});
+    await queue.close();
+    await db.delete(events).where(eq(events.id, eventId)).catch(() => {});
+    await db.delete(gameReports).where(eq(gameReports.id, reportId)).catch(() => {});
+    await db.delete(games).where(eq(games.id, gameId)).catch(() => {});
+    await db.delete(categories).where(eq(categories.id, categoryId)).catch(() => {});
+    await db.delete(studios).where(eq(studios.id, studioId)).catch(() => {});
+    await db.delete(users).where(eq(users.id, expiredUserId)).catch(() => {});
+    await dropEventsPartition(db, futureDate).catch(() => {});
     await close();
   }
 });
