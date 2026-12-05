@@ -22,9 +22,7 @@ export default async function SdkDocsPage({ params }: { params: Promise<{ locale
   const failedLabel = t('Copy failed', 'Không thể sao chép');
 
   const quickstartCode = `<script src="https://play.demover.site/sdk/v1.js"></script>
-<script>
-  await window.GPSDK.init();
-</script>`;
+<script>await window.GPSDK.init();</script>`;
 
   const adsCode = `await window.GPSDK.ad.requestAd('rewarded', {
   adStarted: () => pauseAudio(),
@@ -98,7 +96,7 @@ window.GPSDK.game.gameplayStop();`;
             copiedLabel={copiedLabel}
             failedLabel={failedLabel}
           />
-          <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <p className="hidden text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant md:block">
             {t(
               'Use the configured portal origin URL with /sdk/v1.js for your deployment environment. Build checks verify the exact script src in root index.html.',
               'Dùng URL gốc đã cấu hình của cổng trò chơi kèm hậu tố /sdk/v1.js theo môi trường triển khai; kiểm tra bản dựng đối chiếu đúng src trong index.html.',
@@ -110,11 +108,11 @@ window.GPSDK.game.gameplayStop();`;
           <section id="ads-api" className="flex scroll-mt-20 flex-col gap-2.5 rounded-lg bg-light-surface-container-lowest p-4 shadow-sm dark:bg-dark-surface-container-lowest md:gap-3 md:p-6">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-headline text-title-md md:text-title-lg">ad.requestAd(type, callbacks)</h2>
-              <span className="shrink-0 rounded-full bg-accent px-2.5 py-0.5 text-label-sm text-on-accent">
+              <span className="hidden shrink-0 rounded-full bg-accent px-2.5 py-0.5 text-label-sm text-on-accent md:inline-block">
                 {t('Pre-roll via portal', 'Pre-roll từ cổng')}
               </span>
             </div>
-            <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <p className="hidden text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant md:block">
               {t(
                 "Request 'midgame' or 'rewarded'. Pre-roll runs on the portal. Handle adError (including 'adsDisabled').",
                 "Gọi 'midgame' hoặc 'rewarded'. Pre-roll do cổng điều phối. Luôn xử lý adError (gồm mã 'adsDisabled').",
@@ -130,12 +128,12 @@ window.GPSDK.game.gameplayStop();`;
 
           <section id="leaderboard-api" className="flex scroll-mt-20 flex-col gap-2.5 rounded-lg bg-light-surface-container-lowest p-4 shadow-sm dark:bg-dark-surface-container-lowest md:gap-3 md:p-6">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-headline text-title-md md:text-title-lg">leaderboard.submitScore(boardId, score)</h2>
-              <span className="shrink-0 rounded-full bg-light-secondary-container px-2.5 py-0.5 text-label-sm text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
+              <h2 className="truncate font-headline text-title-md md:text-title-lg">leaderboard.submitScore(boardId, score)</h2>
+              <span className="hidden shrink-0 rounded-full bg-light-secondary-container px-2.5 py-0.5 text-label-sm text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container md:inline-block">
                 {t('Optional', 'Tùy chọn')}
               </span>
             </div>
-            <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <p className="hidden text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant md:block">
               {t(
                 'Submit scores to a boardId declared in Studio metadata within its configured min/max range.',
                 'Gửi điểm lên boardId đã khai báo ở Studio trong khoảng min/max đã cấu hình.',

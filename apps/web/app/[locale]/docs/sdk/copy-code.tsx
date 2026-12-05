@@ -31,8 +31,8 @@ export function CopyCode({
   }
 
   const preClass = dark
-    ? 'rounded-md bg-light-inverse-surface p-3.5 pr-24 font-mono text-mono-sm text-light-inverse-on-surface overflow-x-auto md:p-4 md:pr-28 dark:bg-dark-surface-container-highest dark:text-dark-on-surface'
-    : 'rounded-md bg-light-surface-container-low p-3 pr-24 font-mono text-mono-sm text-light-on-surface overflow-x-auto dark:bg-dark-surface-container dark:text-dark-on-surface';
+    ? 'rounded-md bg-light-inverse-surface p-3 pr-24 font-mono text-mono-sm text-light-inverse-on-surface overflow-x-auto md:p-4 md:pr-28 dark:bg-dark-surface-container-highest dark:text-dark-on-surface'
+    : 'rounded-md bg-light-surface-container-low p-3 pr-24 font-mono text-mono-sm text-light-on-surface overflow-x-auto md:pr-28 dark:bg-dark-surface-container dark:text-dark-on-surface';
 
   const buttonClass = dark
     ? 'absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-md bg-dark-surface-container px-2.5 py-1 text-label-sm text-light-inverse-on-surface hover:bg-dark-surface-container-high dark:bg-dark-surface-container-low'
